@@ -1,62 +1,180 @@
-# NoiseQKD
+<h1 align="center">NoiseQKD</h1>
 
-An experimental libp2p handshake that mixes a key from a QKD key manager into
-the post-quantum Noise handshake, and the software for a two-Raspberry-Pi
-teaching rig that walks through BB84 from light pulses to that handshake.
+<p align="center">
+  An experimental libp2p handshake that mixes a QKD key into the post-quantum Noise handshake,<br>
+  with the software for a BB84 teaching rig that makes the keys.
+</p>
 
-**This is not secure and it is not QKD.** The rig uses a simulation today and
-ordinary classical light later, never single photons, so anyone who taps the
-beam can read every key bit without being noticed. The handshake pattern has
-had no security analysis. The key managers are mocks of the ETSI GS QKD 014
-key delivery interface, not conformant ones. Use this to learn and to
-experiment. Do not use it to protect anything.
+<p align="center">
+  <a href="https://github.com/paschal533/noise-qkd/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/paschal533/noise-qkd/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Licence: MIT or Apache-2.0" src="https://img.shields.io/badge/licence-MIT%20or%20Apache--2.0-blue">
+  <img alt="Status: experimental" src="https://img.shields.io/badge/status-experimental-orange">
+  <img alt="Nim 2.2.14" src="https://img.shields.io/badge/nim-2.2.14-f3d400">
+  <img alt="Python 3.9+" src="https://img.shields.io/badge/python-3.9%2B-3776ab">
+</p>
 
-Nobody other than the author has reviewed the design or the code.
+<p align="center">
+  <img src="docs/img/overview.svg" alt="Alice sends polarised pulses to Bob over a simulated link. Both end up with the same keys, each side's key manager serves them, and a libp2p dialer and listener mix the key into the NoiseQKD handshake. Only the key ID crosses the network." width="900">
+</p>
+
+> [!WARNING]
+> **This is a teaching testbed, not a secure link, and it is not QKD.** The
+> rig uses a simulation today and ordinary classical light later, never single
+> photons, so anyone who taps the beam can read every key bit without being
+> noticed. The handshake pattern has had no security analysis. The key
+> managers are mocks of the ETSI GS QKD 014 key delivery interface, not
+> conformant ones. Nobody other than the author has reviewed the design or the
+> code. Use this to learn and to experiment. Do not use it to protect anything.
 
 ## Start here
 
 The contribution is the handshake, about 500 lines of Nim and its spec.
 Everything else is there to exercise it.
 
-1. `docs/NOISE_QKD_SPEC.md`: what the handshake is, the wire format, what it
-   does and does not protect, and what has not been checked.
-2. `noise_qkd/noiseqkd.nim`: the handshake. It is nim-libp2p's NoiseHFS
-   (`noisehfs.nim`) with one token added, `qkem`, in a fourth message.
-   Comparing the two files shows the whole change.
-3. `noise_qkd/qkd014.nim`: the key provider interface and the client for the
-   ETSI GS QKD 014 calls. `noiseqkdlimit.nim` is the limit on key lookups.
-4. `tests/test_noiseqkd.nim`: includes an initiator written token by token
-   from the spec, run against the real responder.
+1. [`docs/NOISE_QKD_SPEC.md`](docs/NOISE_QKD_SPEC.md): what the handshake is,
+   the wire format, what it does and does not protect, and what has not been
+   checked.
+2. [`noise_qkd/noiseqkd.nim`](noise_qkd/noiseqkd.nim): the handshake. It is
+   nim-libp2p's NoiseHFS (`noisehfs.nim`) with one token added, `qkem`, in a
+   fourth message. Comparing the two files shows the whole change.
+3. [`noise_qkd/qkd014.nim`](noise_qkd/qkd014.nim): the key provider interface
+   and the client for the ETSI GS QKD 014 calls.
+   [`noiseqkdlimit.nim`](noise_qkd/noiseqkdlimit.nim) is the limit on key
+   lookups.
+4. [`tests/test_noiseqkd.nim`](tests/test_noiseqkd.nim): includes an initiator
+   written token by token from the spec, run against the real responder.
 
 The BB84 software, the TLS client certificate module (`qkd014_tls.nim`), the
 benchmark and the Raspberry Pi plan can all be skipped on a first read.
 
-## What is here
+## How it works
 
-| Folder | What it is |
+There are three stages, and each one only talks to the next through a narrow
+interface.
+
+| Stage | What happens | Where |
+|---|---|---|
+| 1. BB84 | Two sides turn pulses into identical 256-bit keys: sifting, an error estimate, error correction, privacy amplification | [`bb84-rig/`](bb84-rig/) |
+| 2. Key delivery | Each side's key manager serves its copy of the keys through the ETSI GS QKD 014 calls, over HTTP on the local machine | [`bb84-rig/bb84/kme_store.py`](bb84-rig/bb84/kme_store.py), [`demo/kme_mock.py`](demo/kme_mock.py) |
+| 3. Handshake | The dialer gets a key and its ID, sends the ID inside the handshake, and the listener collects the same key by that ID. Both mix it in | [`noise_qkd/`](noise_qkd/) |
+
+The key itself never crosses the network. The handshake code knows nothing
+about BB84: it only asks a key manager for a key.
+
+### The handshake
+
+`Noise_XXhfs_25519+MLKEM768+QKD014_ChaChaPoly_SHA256`, protocol id
+`/noise-mlkem768-qkd-hfs/0.1.0`. The first three messages are nim-libp2p's
+hybrid post-quantum handshake (NoiseHFS). The fourth is new.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant KA as Dialer's key manager
+    participant I as Dialer
+    participant R as Listener
+    participant KB as Listener's key manager
+
+    I->>R: A: e, e1
+    R->>I: B: e, ee, ekem1, s, es, signed identity
+    Note over I: verifies the listener's identity
+    I->>R: C: s, se, signed identity
+    Note over R: verifies the dialer's identity
+    I->>KA: get a key shared with the listener
+    KA-->>I: key K and its 16 byte ID
+    I->>R: D: qkem (the key ID, encrypted), then a tag keyed by K
+    Note over I: MixKey(K)
+    R->>KB: get the key with this ID, issued to this dialer
+    KB-->>R: key K
+    Note over R: MixKey(K), then checks the tag
+```
+
+The session keys depend on X25519, on ML-KEM-768 and on the QKD key. The
+intent is that the session stays confidential while any one of the three is
+unbroken. The spec says what that statement assumes and where it stops:
+see [What this does not protect](docs/NOISE_QKD_SPEC.md#what-this-does-not-protect).
+
+## What the simulation shows
+
+Every figure below comes from a command in this repository, run with a fixed
+seed, so it can be reproduced. They describe how the software behaves over a
+simulated link. They say nothing about real detectors.
+
+### An eavesdropper is noticed
+
+<p align="center">
+  <img src="docs/img/eavesdropper.svg" alt="With no eavesdropper the measured error rate is 0.72 percent and 37 keys are made. With an eavesdropper who intercepts and resends every pulse it is 25.89 percent, above the 11 percent limit, and no keys are made." width="900">
+</p>
+
+```bash
+cd bb84-rig
+python -m bb84.run_sim --out-dir run1 --seed 1             # QBER 0.72%, 37 keys
+python -m bb84.run_sim --out-dir run2 --seed 1 --eve 1.0   # QBER 25.89%, 0 keys
+```
+
+### Decoy states and a photon-number-splitting attack
+
+A weak laser pulse sometimes holds more than one photon, and an eavesdropper
+can keep the spare. The single-photon version of the rig sends each pulse at
+one of three brightnesses and uses the detection rate of each to bound how
+many detections came from single-photon pulses. Only that share becomes key.
+
+<p align="center">
+  <img src="docs/img/decoy.svg" alt="Keys from one block of two million pulses: 98 at 3 dB of loss, 39 at 6 dB, 9 at 10 dB, none at 15 dB, and none at 10 dB under a photon-number-splitting attack." width="900">
+</p>
+
+```bash
+python -m bb84.run_decoy --out-dir d1 --seed 1 --loss-db 10          # 9 keys
+python -m bb84.run_decoy --out-dir d2 --seed 1 --loss-db 10 --pns    # 0 keys
+```
+
+In the attack run the signal pulses are detected as often as on an honest
+channel (2.470e-2 against 2.469e-2), but the decoy pulses are detected about
+four times too rarely (1.186e-3 against 4.992e-3). The bound on the
+single-photon share falls to zero and no key is made.
+
+The decoy-state numbers use a simple allowance for finite statistics (five
+standard deviations on each measured rate), not a finite-key security proof.
+
+### A three-node trusted relay
+
+```mermaid
+flowchart LR
+    A["Node A"] <-->|"decoy-state BB84 link"| B["Node B, the relay"]
+    B <-->|"decoy-state BB84 link"| C["Node C"]
+    A -.->|"end-to-end key, carried hop by hop under one-time pads"| C
+```
+
+```bash
+python -m bb84.run_network --out-dir net1 --keys 2 --seed 1   # 2 keys relayed
+```
+
+A and C have no link of their own. B carries a key between them, encrypted on
+each hop with a link key and authenticated with a second one. B sees every
+relayed key: that is what a trusted relay is. Carrying one key costs each
+link two of its own, and each end of a link may send with only half of the
+link's keys, so a link that makes few keys relays fewer. The end-to-end run in CI
+completes a NoiseQKD handshake between A and C with a key relayed this way.
+
+### Handshake cost
+
+Median time for a whole handshake on the loopback interface, initiator's
+side, 500 rounds, three passes. Windows x64, on a machine that was not quiet,
+so treat these as indicative. The full output is in
+[`bench/results-2026-12-17.txt`](bench/results-2026-12-17.txt).
+
+| Handshake | Median over the three passes |
 |---|---|
-| `noise_qkd/` | The Nim library: `NoiseQKD`, a secure channel for [nim-libp2p](https://github.com/vacp2p/nim-libp2p) (`Noise_XXhfs_25519+MLKEM768+QKD014_ChaChaPoly_SHA256`, protocol id `/noise-mlkem768-qkd-hfs/0.1.0`), and a client for the ETSI GS QKD 014 key delivery calls |
-| `docs/NOISE_QKD_SPEC.md` | The wire format, what is and is not protected, and what has not been checked |
-| `demo/` | Two programs that complete one NoiseQKD handshake, on one machine or two, each with a mock key manager |
-| `bb84-rig/` | BB84 in Python over a simulated optical link: sifting, error estimate, error correction, privacy amplification, a key store, and a key manager that serves it. Also a simulated single-photon version: decoy-state BB84 and a three-node trusted relay |
-| `tests/` | Tests for the Nim library |
-| `bench/` | A benchmark of the handshake and of key fetches, with one set of results |
-| `pi-stage/` | The plan for running this on two Raspberry Pi 5s, and the parts list for the optical rig |
+| `/noise` (X25519) | 1.37 to 1.42 ms |
+| NoiseHFS (X25519 + ML-KEM-768) | 1.59 to 1.85 ms |
+| NoiseQKD, keys from memory | 1.76 to 2.06 ms |
 
-## How the pieces connect
+The NoiseQKD row leaves out the key manager. One key fetch over plain HTTP on
+the same machine had a median of 0.45 to 0.65 ms.
 
-```
-BB84 run (bb84-rig)  ->  key store  ->  key manager  ->  NoiseQKD handshake
-  simulated link          one file       ETSI 014 calls     (noise_qkd, demo)
-  today, light later      per side       on 127.0.0.1
-```
+## Quick start
 
-Each side runs its own key manager. The dialer asks its key manager for a key
-and sends the key's ID inside the handshake; the listener collects the same
-key from its own key manager by that ID. The key itself never crosses the
-network.
-
-## Try the BB84 part (Python only)
+### The BB84 part (Python only)
 
 Python 3.9 or later, standard library only.
 
@@ -67,7 +185,7 @@ python -m bb84.run_sim --out-dir run2 --eve 1.0    # an eavesdropper: no keys
 python -m pytest                                   # needs pytest
 ```
 
-## Build the Nim part
+### The Nim part
 
 Needs Nim 2.2.14 and a C compiler. nim-libp2p is a dependency, pinned in
 `noise_qkd.nimble` to the commit this was written against.
@@ -81,17 +199,18 @@ nim c -d:release --outdir:. qkd_dial.nim
 python run_demo.py        # ends with DEMO_OK
 ```
 
-`.github/workflows/ci.yml` runs these steps on Linux from a fresh checkout,
-with the BB84 tests and both end-to-end runs. The Actions page of the
-repository says whether it passes; the README does not claim it does.
-`nimble setup` has not completed on the development machine. Development used
-dependency checkouts already on the machine, listed in a `local.paths` file
-next to `config.nims` (one `--path:"..."` line per package, plus
-`--noNimblePath`); that route is the tested one. On Windows without nasm, add
-`-d:BORINGSSL_USE_ASM=false` to each `nim c`.
+On Windows without nasm, add `-d:BORINGSSL_USE_ASM=false` to each `nim c`.
 
-To use the library in a program, build a switch as usual and then add
-NoiseQKD to it:
+The CI job ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these
+steps on Linux from a fresh checkout, with the BB84 tests and both end-to-end
+runs. The badge at the top shows whether it passes. On the Windows development
+machine `nimble setup` has not completed: development there used dependency
+checkouts already on the machine, listed in a `local.paths` file next to
+`config.nims` (one `--path:"..."` line per package, plus `--noNimblePath`).
+
+### Use it in a program
+
+Build a switch as usual, then add NoiseQKD to it:
 
 ```nim
 import noise_qkd/node
@@ -103,13 +222,25 @@ let switch = SwitchBuilder.new().withRng(rng).withPrivateKey(key)
 switch.mountNoiseQKD(rng, key, provider)
 ```
 
-## What has been run
+## What has been run, and what has not
 
-On Windows x64, with BoringSSL assembly off: the Nim tests, the demo on one
-machine, the BB84 tests, and an end-to-end run in which a simulated BB84 run
-made the key a NoiseQKD handshake then used, and the same with a key relayed
-across the simulated three-node network. Not run: anything on a Raspberry
-Pi or on Linux, any real key manager, any hardware.
+| | |
+|---|---|
+| **Run** on Windows x64 (BoringSSL assembly off) | The Nim tests, the demo on one machine, the BB84 tests, an end-to-end run in which a simulated BB84 run made the key a NoiseQKD handshake then used, and the same with a key relayed across the simulated three-node network |
+| **Run** on Linux, in CI | The same steps, from a fresh checkout |
+| **Not run** | Anything on a Raspberry Pi, two machines, any real key manager, any hardware |
+
+## Repository layout
+
+| Folder | What it is |
+|---|---|
+| [`noise_qkd/`](noise_qkd/) | The Nim library: `NoiseQKD`, a secure channel for [nim-libp2p](https://github.com/vacp2p/nim-libp2p), and a client for the ETSI GS QKD 014 key delivery calls |
+| [`docs/`](docs/) | The spec: the wire format, what is and is not protected, and what has not been checked |
+| [`demo/`](demo/) | Two programs that complete one NoiseQKD handshake, on one machine or two, each with a mock key manager |
+| [`bb84-rig/`](bb84-rig/) | BB84 in Python over a simulated optical link, a key store, and a key manager that serves it. Also a simulated single-photon version: decoy-state BB84 and a three-node trusted relay |
+| [`tests/`](tests/) | Tests for the Nim library |
+| [`bench/`](bench/) | A benchmark of the handshake and of key fetches, with one set of results |
+| [`pi-stage/`](pi-stage/) | The plan for running this on two Raspberry Pi 5s, and the parts list for the optical rig |
 
 ## Licence
 
