@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" role="img" aria-labelledby="t d">
+  <title id="t">An eavesdropper raises the error rate</title>
+  <desc id="d">Two simulated BB84 runs of 40,000 pulses with seed 1. With no eavesdropper the measured error rate is 0.72 percent and 37 keys are made. With an eavesdropper who intercepts and resends every pulse the error rate is 25.89 percent, above the 11 percent limit, and no keys are made.</desc>
+  <style>
+    :root { --ink:#1b2a33; --muted:#5b6b75; --line:#b9c3ca; --panel:#f5f2ea; --edge:#d6cfbf; --q:#0e8f8a; --eve:#c2352b; --track:#e7e2d6; }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink:#e6edf1; --muted:#9aa7b0; --line:#44525d; --panel:#171f26; --edge:#2e3b45; --q:#3fd0c9; --eve:#ff6b5e; --track:#232d35; }
+    }
+    text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: var(--ink); }
+    .h { font: 600 15px "Segoe UI", system-ui, -apple-system, sans-serif; }
+    .s { font-size: 12.5px; fill: var(--muted); }
+    .big { font: 700 22px "Segoe UI", system-ui, sans-serif; }
+    .box { fill: var(--panel); stroke: var(--edge); stroke-width: 1.5; }
+    .evebox { fill: var(--panel); stroke: var(--eve); stroke-width: 2; }
+    .qline { stroke: var(--q); stroke-width: 2.5; fill: none; }
+    .eline { stroke: var(--eve); stroke-width: 2.5; fill: none; }
+    .q { fill: var(--q); }
+    .e { fill: var(--eve); }
+    .track { fill: var(--track); }
+    .limit { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 3; }
+    .stage { font: 600 11px "Segoe UI", system-ui, sans-serif; letter-spacing: 1.5px; fill: var(--muted); }
+  </style>
+
+  <!-- row 1: honest -->
+  <text class="stage" x="40" y="26">NO EAVESDROPPER</text>
+  <rect class="box" x="40" y="40" width="96" height="56" rx="9"/>
+  <text class="h" x="88" y="74" text-anchor="middle">Alice</text>
+  <rect class="box" x="444" y="40" width="96" height="56" rx="9"/>
+  <text class="h" x="492" y="74" text-anchor="middle">Bob</text>
+  <path class="qline" d="M136 68 H444"/>
+  <circle class="q" r="6"><animateMotion path="M136 68 H444" dur="2.4s" repeatCount="indefinite"/></circle>
+  <circle class="q" r="6"><animateMotion path="M136 68 H444" dur="2.4s" begin="-0.8s" repeatCount="indefinite"/></circle>
+  <circle class="q" r="6"><animateMotion path="M136 68 H444" dur="2.4s" begin="-1.6s" repeatCount="indefinite"/></circle>
+
+  <text class="s" x="600" y="50">error rate on the sample</text>
+  <rect class="track" x="600" y="58" width="240" height="18" rx="4"/>
+  <rect class="q" x="600" y="58" width="5.8" height="18" rx="2">
+    <animate attributeName="width" values="0;5.8;5.8;0" keyTimes="0;0.15;0.95;1" dur="6s" repeatCount="indefinite"/>
+  </rect>
+  <line class="limit" x1="688" y1="50" x2="688" y2="84"/>
+  <text class="big q" x="600" y="112">0.72%</text>
+  <text class="h" x="690" y="110">37 keys</text>
+
+  <!-- row 2: Eve -->
+  <text class="stage" x="40" y="176">EVE INTERCEPTS AND RESENDS EVERY PULSE</text>
+  <rect class="box" x="40" y="190" width="96" height="56" rx="9"/>
+  <text class="h" x="88" y="224" text-anchor="middle">Alice</text>
+  <rect class="evebox" x="252" y="186" width="76" height="64" rx="9"/>
+  <text class="h e" x="290" y="224" text-anchor="middle">Eve</text>
+  <rect class="box" x="444" y="190" width="96" height="56" rx="9"/>
+  <text class="h" x="492" y="224" text-anchor="middle">Bob</text>
+  <path class="qline" d="M136 218 H252"/>
+  <path class="eline" d="M328 218 H444"/>
+  <circle class="q" r="6"><animateMotion path="M136 218 H252" dur="1.2s" repeatCount="indefinite"/></circle>
+  <circle class="q" r="6"><animateMotion path="M136 218 H252" dur="1.2s" begin="-0.6s" repeatCount="indefinite"/></circle>
+  <circle class="e" r="6"><animateMotion path="M328 218 H444" dur="1.2s" begin="-0.3s" repeatCount="indefinite"/></circle>
+  <circle class="e" r="6"><animateMotion path="M328 218 H444" dur="1.2s" begin="-0.9s" repeatCount="indefinite"/></circle>
+  <text class="s" x="290" y="270" text-anchor="middle">guesses the basis,</text>
+  <text class="s" x="290" y="287" text-anchor="middle">wrong half the time</text>
+
+  <text class="s" x="600" y="200">error rate on the sample</text>
+  <rect class="track" x="600" y="208" width="240" height="18" rx="4"/>
+  <rect class="e" x="600" y="208" width="207" height="18" rx="2">
+    <animate attributeName="width" values="0;207;207;0" keyTimes="0;0.4;0.95;1" dur="6s" repeatCount="indefinite"/>
+  </rect>
+  <line class="limit" x1="688" y1="200" x2="688" y2="234"/>
+  <text class="s" x="688" y="246" text-anchor="middle">11% limit</text>
+  <text class="big e" x="600" y="276">25.89%</text>
+  <text class="h" x="700" y="274">0 keys, block refused</text>
+
+  <text class="s" x="40" y="318">Simulation, 40,000 pulses, seed 1. Reproduce with the two run_sim commands below.</text>
+</svg>

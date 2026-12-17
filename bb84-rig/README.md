@@ -37,7 +37,7 @@ single-photon detectors. Its software runs today over a simulated link:
 ```bash
 python -m bb84.run_decoy --out-dir d1            # decoy-state BB84, 10 dB of loss
 python -m bb84.run_decoy --out-dir d2 --pns      # a photon-number-splitting eavesdropper
-python -m bb84.run_network --out-dir net1 --keys 3   # three nodes, keys relayed A - B - C
+python -m bb84.run_network --out-dir net1 --keys 2 --seed 1   # three nodes, keys relayed A - B - C
 ```
 
 `run_decoy` sends each pulse at one of three brightnesses (signal, decoy,

@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" role="img" aria-labelledby="t d">
+  <title id="t">From light pulses to a libp2p handshake</title>
+  <desc id="d">Alice sends polarised pulses to Bob over a simulated quantum channel. After a public discussion both hold the same keys, which each side's key manager serves through the ETSI GS QKD 014 calls. A libp2p dialer and listener each fetch the key from their own key manager and mix it into the NoiseQKD handshake with X25519 and ML-KEM-768. Only the key ID crosses the network.</desc>
+  <style>
+    :root { --ink:#1b2a33; --muted:#5b6b75; --line:#b9c3ca; --panel:#f5f2ea; --edge:#d6cfbf; --q:#0e8f8a; --key:#b96f00; --band:#fff8e8; }
+    @media (prefers-color-scheme: dark) {
+      :root { --ink:#e6edf1; --muted:#9aa7b0; --line:#44525d; --panel:#171f26; --edge:#2e3b45; --q:#3fd0c9; --key:#f0b041; --band:#241d0e; }
+    }
+    text { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: var(--ink); }
+    .h { font: 600 16px "Segoe UI", system-ui, -apple-system, sans-serif; }
+    .s { font-size: 12.5px; fill: var(--muted); }
+    .c { font-size: 13px; fill: var(--muted); }
+    .box { fill: var(--panel); stroke: var(--edge); stroke-width: 1.5; }
+    .qline { stroke: var(--q); stroke-width: 2.5; fill: none; }
+    .cline { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 5 5; fill: none; }
+    .kline { stroke: var(--key); stroke-width: 1.5; stroke-dasharray: 2 5; fill: none; }
+    .photon { fill: var(--q); }
+    .pol { stroke: var(--q); stroke-width: 2; stroke-linecap: round; }
+    .kdot { fill: var(--key); }
+    .band { fill: var(--band); stroke: var(--key); stroke-width: 1.5; }
+    .q { fill: var(--q); }
+    .k { fill: var(--key); }
+    .stage { font: 600 11px "Segoe UI", system-ui, sans-serif; letter-spacing: 1.5px; fill: var(--muted); }
+  </style>
+
+  <!-- stage 1: BB84 -->
+  <text class="stage" x="480" y="24" text-anchor="middle">1 · BB84 OVER A SIMULATED LINK</text>
+  <rect class="box" x="40" y="44" width="170" height="80" rx="10"/>
+  <text class="h" x="125" y="78" text-anchor="middle">Alice</text>
+  <text class="s" x="125" y="100" text-anchor="middle">sends pulses</text>
+  <rect class="box" x="750" y="44" width="170" height="80" rx="10"/>
+  <text class="h" x="835" y="78" text-anchor="middle">Bob</text>
+  <text class="s" x="835" y="100" text-anchor="middle">measures them</text>
+
+  <text class="c q" x="480" y="54" text-anchor="middle">quantum channel: one polarisation per pulse</text>
+  <path class="qline" d="M210 78 H750"/>
+  <path class="cline" d="M210 104 H750"/>
+  <text class="c" x="480" y="124" text-anchor="middle">public discussion: sift, estimate errors, correct, amplify</text>
+
+  <g>
+    <g><circle class="photon" r="6"/><line class="pol" x1="0" y1="-11" x2="0" y2="11"/>
+      <animateMotion path="M210 78 H750" dur="3.2s" repeatCount="indefinite"/></g>
+    <g><circle class="photon" r="6"/><line class="pol" x1="-11" y1="0" x2="11" y2="0"/>
+      <animateMotion path="M210 78 H750" dur="3.2s" begin="-0.64s" repeatCount="indefinite"/></g>
+    <g><circle class="photon" r="6"/><line class="pol" x1="-8" y1="8" x2="8" y2="-8"/>
+      <animateMotion path="M210 78 H750" dur="3.2s" begin="-1.28s" repeatCount="indefinite"/></g>
+    <g><circle class="photon" r="6"/><line class="pol" x1="-8" y1="-8" x2="8" y2="8"/>
+      <animateMotion path="M210 78 H750" dur="3.2s" begin="-1.92s" repeatCount="indefinite"/></g>
+    <g><circle class="photon" r="6"/><line class="pol" x1="0" y1="-11" x2="0" y2="11"/>
+      <animateMotion path="M210 78 H750" dur="3.2s" begin="-2.56s" repeatCount="indefinite"/></g>
+  </g>
+
+  <!-- stage 2: key managers -->
+  <path class="kline" d="M125 124 V192"/>
+  <path class="kline" d="M835 124 V192"/>
+  <circle class="kdot" r="4.5"><animateMotion path="M125 124 V192" dur="1.8s" repeatCount="indefinite"/></circle>
+  <circle class="kdot" r="4.5"><animateMotion path="M125 124 V192" dur="1.8s" begin="-0.9s" repeatCount="indefinite"/></circle>
+  <circle class="kdot" r="4.5"><animateMotion path="M835 124 V192" dur="1.8s" repeatCount="indefinite"/></circle>
+  <circle class="kdot" r="4.5"><animateMotion path="M835 124 V192" dur="1.8s" begin="-0.9s" repeatCount="indefinite"/></circle>
+  <text class="s k" x="140" y="163">256-bit keys</text>
+  <text class="s k" x="820" y="163" text-anchor="end">the same keys</text>
+
+  <text class="stage" x="480" y="182" text-anchor="middle">2 · KEY DELIVERY</text>
+  <rect class="box" x="40" y="192" width="170" height="80" rx="10"/>
+  <text class="h" x="125" y="226" text-anchor="middle">Key manager</text>
+  <text class="s" x="125" y="248" text-anchor="middle">ETSI GS QKD 014</text>
+  <rect class="box" x="750" y="192" width="170" height="80" rx="10"/>
+  <text class="h" x="835" y="226" text-anchor="middle">Key manager</text>
+  <text class="s" x="835" y="248" text-anchor="middle">ETSI GS QKD 014</text>
+  <text class="c" x="480" y="226" text-anchor="middle">Each side has its own key manager.</text>
+  <text class="c" x="480" y="248" text-anchor="middle">The key itself never crosses the network.</text>
+
+  <!-- stage 3: handshake -->
+  <path class="kline" d="M125 272 V340"/>
+  <path class="kline" d="M835 272 V340"/>
+  <circle class="kdot" r="4.5"><animateMotion path="M125 272 V340" dur="2.4s" repeatCount="indefinite"/></circle>
+  <circle class="kdot" r="4.5"><animateMotion path="M835 272 V340" dur="2.4s" begin="-1.2s" repeatCount="indefinite"/></circle>
+  <text class="s k" x="140" y="311">a key and its ID</text>
+  <text class="s k" x="820" y="311" text-anchor="end">the key with that ID</text>
+
+  <text class="stage" x="480" y="330" text-anchor="middle">3 · NOISEQKD HANDSHAKE</text>
+  <rect class="box" x="40" y="340" width="170" height="80" rx="10"/>
+  <text class="h" x="125" y="374" text-anchor="middle">libp2p dialer</text>
+  <text class="s" x="125" y="396" text-anchor="middle">nim-libp2p</text>
+  <rect class="box" x="750" y="340" width="170" height="80" rx="10"/>
+  <text class="h" x="835" y="374" text-anchor="middle">libp2p listener</text>
+  <text class="s" x="835" y="396" text-anchor="middle">nim-libp2p</text>
+
+  <path class="cline" d="M210 356 H750"/>
+  <g>
+    <rect x="-30" y="-11" width="60" height="22" rx="11" class="band"/>
+    <text class="s k" x="0" y="4.5" text-anchor="middle">key ID</text>
+    <animateMotion path="M244 356 H716" dur="4s" repeatCount="indefinite"/>
+  </g>
+  <rect class="band" x="262" y="376" width="436" height="40" rx="20"/>
+  <text x="480" y="401" text-anchor="middle" font-size="14">X25519 + ML-KEM-768 + <tspan class="k" font-weight="700">QKD key</tspan></text>
+
+  <text class="s" x="480" y="456" text-anchor="middle">Simulated link. A teaching testbed, not a secure link.</text>
+</svg>
