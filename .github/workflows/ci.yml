@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NIM_VERSION: 2.2.14
+  NIMBLE_COMMIT: aa8e6ea09ecac774b6fad42552569ce07bef37ec # v0.24.1, as nim-libp2p uses
+
+jobs:
+  nim:
+    name: Nim tests and demo (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Nim
+        uses: iftech/action-install-nim@v0.4
+        with:
+          shell: bash
+          os: linux
+          cpu: amd64
+          nim_ref: v${{ env.NIM_VERSION }}
+          nimble_ref: ${{ env.NIMBLE_COMMIT }}
+
+      - name: Cache dependencies
+        uses: actions/cache@v5
+        with:
+          path: nimbledeps
+          key: nimbledeps-linux-amd64-${{ env.NIM_VERSION }}-${{ hashFiles('noise_qkd.nimble') }}
+
+      - name: Fetch dependencies
+        run: |
+          nimble --noLockfile --requires:"nim == $NIM_VERSION" --resolver:minver -l setup -y
+          cat nimble.paths
+
+      - name: Build and run the tests
+        run: |
+          cd tests
+          nim c --nimcache:../nimcache/tests test_all.nim
+          ./test_all
+
+      - name: Build the demo and run it
+        run: |
+          cd demo
+          nim c -d:release --nimcache:../nimcache/demo --outdir:. qkd_listen.nim
+          nim c -d:release --nimcache:../nimcache/demo --outdir:. qkd_dial.nim
+          python3 run_demo.py
+
+      - name: BB84 keys into a NoiseQKD handshake, direct and over the relay
+        run: |
+          cd bb84-rig
+          python3 tests/e2e_noiseqkd.py --demo-dir ../demo
+          python3 tests/e2e_relay_noiseqkd.py --demo-dir ../demo
+
+  python:
+    name: BB84 rig tests (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Run the tests
+        run: |
+          python -m pip install pytest
+          cd bb84-rig
+          python -m pytest -q

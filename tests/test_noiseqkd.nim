@@ -41,8 +41,7 @@ const
   StaticStartB = Ekem1Start + Ekem1Len
   PayloadStartB = StaticStartB + DhLen + TagLen
   # message D: qkem, then the tag of an empty payload
-  MinQkemLen = 1 + 1 + QkdKeyIdLen + TagLen
-  MaxQkemLen = 1 + 255 + QkdKeyIdLen + TagLen
+  QkemLen = QkdKeyIdLen + TagLen
 
   Completed = "handshake completed"
   ProviderDown = "NoiseQKD qkem, key provider failed: key server is down"
@@ -75,11 +74,11 @@ type
 
   InitiatorFault = enum
     honest
-    foreignSaeId
-    saeIdNotPeerId
+    signedOtherStatic
+    notTheExpectedPeer
+    foreignKey
     qkemTooShort
     qkemTooLong
-    saeIdLenInconsistent
     keyMixedBeforeEncrypt
 
 method getKey(
@@ -292,14 +291,11 @@ proc responderOutcome(
     (responder, responderKeys) = countingNode(store, failures = 5)
     identity = PrivateKey.random()
     identityBytes = identity.getPublicKey().get().getBytes().get()
-    # `foreignSaeId`: the initiator holds a key that was issued to another
-    # SAE, and says so in the token, but authenticates as itself.
+    # `foreignKey`: the initiator holds a key that was issued to another
+    # SAE, and authenticates as itself.
     saeId =
-      case fault
-      of foreignSaeId:
+      if fault == foreignKey:
         $PeerId.random()
-      of saeIdNotPeerId:
-        "not-a-peer-id"
       else:
         $PeerId.init(identity).get()
     keyManager = MemoryQkdProvider.new(store, saeId, rng())
@@ -311,7 +307,13 @@ proc responderOutcome(
 
   proc serve(): Future[string] {.async.} =
     let conn = await serverTransport.accept()
-    return await responder.noise.handshakeOutcome(conn, Opt.none(PeerId))
+    # `notTheExpectedPeer`: the responder's caller expects someone else.
+    let expected =
+      if fault == notTheExpectedPeer:
+        Opt.some(PeerId.random())
+      else:
+        Opt.none(PeerId)
+    return await responder.noise.handshakeOutcome(conn, expected)
 
   let
     serveFut = serve()
@@ -349,24 +351,31 @@ proc responderOutcome(
   # -> s, se
   var messageC = ss.encryptAndHash(s.publicKey)
   ss.mixKeyDh(s.privateKey, re) # se
+  # `signedOtherStatic`: the identity signs a static key that is not the one
+  # this handshake uses.
+  let signedStatic =
+    if fault == signedOtherStatic:
+      genKeyPair(rng()).publicKey
+    else:
+      s.publicKey
   messageC.add(
-    ss.encryptAndHash(encodeHandshakePayload(identity, identityBytes, s.publicKey, @[]))
+    ss.encryptAndHash(
+      encodeHandshakePayload(identity, identityBytes, signedStatic, @[])
+    )
   )
   await conn.write(hsFrame(messageC))
 
   # -> qkem
   let
     issued = await keyManager.getKey($responder.peerId)
-    saeIdLen = saeId.len + (if fault == saeIdLenInconsistent: 1 else: 0)
-    wellFormed = @[byte(saeIdLen)] & saeId.toBytes() & @(issued.id)
     token =
       case fault
       of qkemTooShort:
-        @[byte(1)] & @(issued.id) # no room for an SAE ID
+        issued.id[0 ..< QkdKeyIdLen - 1]
       of qkemTooLong:
-        wellFormed & newSeq[byte](255)
+        @(issued.id) & @[byte(0)]
       else:
-        wellFormed
+        @(issued.id)
   if fault == keyMixedBeforeEncrypt:
     ss.mixKey(issued.key.bytes)
   var messageD = ss.encryptAndHash(token)
@@ -375,12 +384,15 @@ proc responderOutcome(
   messageD.add(ss.encryptAndHash(default(seq[byte]))) # empty payload: a tag
   case fault
   of qkemTooShort:
-    check messageD.len < MinQkemLen + TagLen
+    check messageD.len == QkemLen + TagLen - 1
   of qkemTooLong:
-    check messageD.len > MaxQkemLen + TagLen
+    check messageD.len == QkemLen + TagLen + 1
   else:
     discard
-  await conn.write(hsFrame(messageD))
+  try:
+    await conn.write(hsFrame(messageD))
+  except LPStreamError:
+    discard # a responder that refused message C has already hung up
 
   let outcome = await serveFut
   await conn.close()
@@ -623,18 +635,23 @@ suite "NoiseQKD":
   asyncTest "e2e: the responder completes against an initiator written from the spec":
     check (await responderOutcome(honest)) == (Completed, 1)
 
-  asyncTest "e2e: an SAE ID that is not the authenticated peer costs no key lookup":
+  asyncTest "e2e: a key issued to another SAE is not found under the authenticated peer":
+    # The key is asked for in the name of the peer that signed message C, so
+    # the key manager is asked once and has no such key for that peer.
+    # The refusal checked for is the one that leaves the key in the store
+    # for the pair it belongs to.
+    check (await responderOutcome(foreignKey)) ==
+      ("NoiseQKD qkem, key provider failed: key belongs to another pair of SAEs", 1)
+
+  asyncTest "e2e: an initiator that fails authentication in message C costs no key lookup":
     check:
-      (await responderOutcome(foreignSaeId)) == ("NoiseHandshakeError", 0)
-      (await responderOutcome(saeIdNotPeerId)) ==
-        ("NoiseQKD qkem, SAE ID is not a peer id", 0)
+      (await responderOutcome(signedOtherStatic)) == ("NoiseHandshakeError", 0)
+      (await responderOutcome(notTheExpectedPeer)) == ("NoiseHandshakeError", 0)
 
   asyncTest "e2e: the responder rejects a malformed qkem":
     check:
       (await responderOutcome(qkemTooShort)) == ("NoiseQKD qkem, expected more data", 0)
       (await responderOutcome(qkemTooLong)) == ("NoiseQKD qkem, invalid length", 0)
-      (await responderOutcome(saeIdLenInconsistent)) ==
-        ("NoiseQKD qkem, malformed token", 0)
 
   asyncTest "e2e: the responder needs qkem encrypted before the QKD key is mixed in":
     # NOISE_QKD_SPEC.md, "qkem token ordering". `honest` above is the
