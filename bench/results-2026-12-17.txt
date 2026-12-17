@@ -1,0 +1,30 @@
+bench_qkd.nim, 17 December 2026, Windows x64.
+Build: nim 2.2.14, -d:release -d:chronicles_log_level=ERROR -d:BORINGSSL_USE_ASM=false.
+1000 rounds after warm-up, three passes. Background load on the machine was not measured.
+The HTTPS test server keeps connections open (Http11Pipeline) and does not ask for the client certificate.
+
+These numbers are from before the handshake gained its fourth message (the
+NoiseQKD row is the earlier three-message form). They have not been measured
+again since. The key fetch rows do not depend on the handshake.
+
+PASS 1
+RESULT handshake /noise                   n=1000 median_ms=1.456 p95_ms=2.127 min_ms=1.265
+RESULT handshake NoiseHFS                 n=1000 median_ms=2.175 p95_ms=4.809 min_ms=1.552
+RESULT handshake NoiseQKD (memory keys)   n=1000 median_ms=2.373 p95_ms=4.956 min_ms=1.669
+RESULT key fetch plain HTTP               n=1000 median_ms=0.513 p95_ms=1.324 min_ms=0.382
+RESULT key fetch HTTPS, new connection each n=1000 median_ms=2.959 p95_ms=6.696 min_ms=1.968
+RESULT key fetch HTTPS, connection kept   n=1000 median_ms=0.312 p95_ms=0.508 min_ms=0.200
+PASS 2
+RESULT handshake /noise                   n=1000 median_ms=1.382 p95_ms=2.291 min_ms=1.276
+RESULT handshake NoiseHFS                 n=1000 median_ms=1.939 p95_ms=4.445 min_ms=1.507
+RESULT handshake NoiseQKD (memory keys)   n=1000 median_ms=2.396 p95_ms=4.555 min_ms=1.612
+RESULT key fetch plain HTTP               n=1000 median_ms=0.561 p95_ms=1.614 min_ms=0.386
+RESULT key fetch HTTPS, new connection each n=1000 median_ms=2.919 p95_ms=6.218 min_ms=1.873
+RESULT key fetch HTTPS, connection kept   n=1000 median_ms=0.266 p95_ms=0.408 min_ms=0.165
+PASS 3
+RESULT handshake /noise                   n=1000 median_ms=1.362 p95_ms=1.923 min_ms=1.275
+RESULT handshake NoiseHFS                 n=1000 median_ms=1.942 p95_ms=4.509 min_ms=1.508
+RESULT handshake NoiseQKD (memory keys)   n=1000 median_ms=2.761 p95_ms=5.476 min_ms=1.660
+RESULT key fetch plain HTTP               n=1000 median_ms=0.507 p95_ms=1.071 min_ms=0.397
+RESULT key fetch HTTPS, new connection each n=1000 median_ms=2.840 p95_ms=6.380 min_ms=1.818
+RESULT key fetch HTTPS, connection kept   n=1000 median_ms=0.244 p95_ms=0.375 min_ms=0.174
