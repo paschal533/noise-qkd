@@ -13,6 +13,24 @@ experiment. Do not use it to protect anything.
 
 Nobody other than the author has reviewed the design or the code.
 
+## Start here
+
+The contribution is the handshake, about 500 lines of Nim and its spec.
+Everything else is there to exercise it.
+
+1. `docs/NOISE_QKD_SPEC.md`: what the handshake is, the wire format, what it
+   does and does not protect, and what has not been checked.
+2. `noise_qkd/noiseqkd.nim`: the handshake. It is nim-libp2p's NoiseHFS
+   (`noisehfs.nim`) with one token added, `qkem`, in a fourth message.
+   Comparing the two files shows the whole change.
+3. `noise_qkd/qkd014.nim`: the key provider interface and the client for the
+   ETSI GS QKD 014 calls. `noiseqkdlimit.nim` is the limit on key lookups.
+4. `tests/test_noiseqkd.nim`: includes an initiator written token by token
+   from the spec, run against the real responder.
+
+The BB84 software, the TLS client certificate module (`qkd014_tls.nim`), the
+benchmark and the Raspberry Pi plan can all be skipped on a first read.
+
 ## What is here
 
 | Folder | What it is |
@@ -63,7 +81,10 @@ nim c -d:release --outdir:. qkd_dial.nim
 python run_demo.py        # ends with DEMO_OK
 ```
 
-`nimble setup` has not been run for this repository yet. Development used
+`.github/workflows/ci.yml` runs these steps on Linux from a fresh checkout,
+with the BB84 tests and both end-to-end runs. The Actions page of the
+repository says whether it passes; the README does not claim it does.
+`nimble setup` has not completed on the development machine. Development used
 dependency checkouts already on the machine, listed in a `local.paths` file
 next to `config.nims` (one `--path:"..."` line per package, plus
 `--noNimblePath`); that route is the tested one. On Windows without nasm, add

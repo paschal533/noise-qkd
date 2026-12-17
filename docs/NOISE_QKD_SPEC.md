@@ -21,6 +21,21 @@ The intent is that the session stays confidential while any one of X25519,
 ML-KEM-768 and the QKD key is unbroken. "What this does not protect" below
 says where that statement stops.
 
+That statement rests on an assumption about HKDF. Each secret enters through
+`MixKey`, which is HKDF-SHA256 with the chaining key as salt and the new
+secret as input key material. For the QKD key alone to protect the session,
+HKDF has to give a pseudorandom output when the chaining key (the salt) is
+known to the attacker and only `K` (the input key material) is secret. For
+X25519 or ML-KEM-768 alone to do so, it has to stay pseudorandom when the
+chaining key is secret and the later inputs are known. Needing both
+directions is usually called the dual-PRF assumption on HMAC. It is a
+commonly used assumption about HMAC, not a proven property of SHA-256.
+Hybrid designs for TLS 1.3 also feed several secrets through an HKDF key
+schedule, but their analyses are not for this pattern and are not relied on
+here. The QKD-only case also needs `K` to be 256 uniformly random bits. That
+is the key manager's job and nothing here checks it. No security analysis of
+this pattern exists.
+
 ## Algorithm suite
 
 `Noise_XXhfs_25519+MLKEM768+QKD014_ChaChaPoly_SHA256`
@@ -66,7 +81,7 @@ exists.
 | Token | Operation |
 |---|---|
 | `e`, `e1`, `ee`, `ekem1`, `s`, `es`, `se` | As in `NOISE_HFS_SPEC.md` |
-| `qkem` | Initiator: get a key `K` and its ID from the key manager; `EncryptAndHash(SAE ID, key ID)` then `MixKey(K)`. Responder: `DecryptAndHash`, check the SAE ID against the identity in message C, get `K` by its ID, `MixKey(K)` |
+| `qkem` | Initiator: get a key `K` and its ID from the key manager; `EncryptAndHash(key ID)` then `MixKey(K)`. Responder: `DecryptAndHash`, get `K` by its ID in the name of the peer that signed message C, `MixKey(K)` |
 
 ### Wire format
 
@@ -75,24 +90,24 @@ the initiator's signed identity, as there.
 
 ```
 Message D (initiator -> responder):
-  [var]    qkemBytes = EncryptAndHash(qkemPlaintext)
+  [32 B]   qkemBytes = EncryptAndHash(key ID)
   [16 B]   EncryptAndHash(empty payload)      (an AEAD tag, keyed by K as well)
 
-qkemPlaintext:
-  [1 B]        saeIdLen                       (1..255)
-  [saeIdLen]   initiator SAE ID               (UTF-8)
-  [16 B]       key ID                         (UUID, raw bytes in network order)
+key ID:
+  [16 B]   UUID, raw bytes in network order
 ```
 
-`qkemBytes` is `qkemPlaintext` plus a 16 byte AEAD tag, so it is between 34
-(1 + 1 + 16 + 16) and 288 (1 + 255 + 16 + 16) bytes, and message D is
-between 50 and 304. The token is all of the message but its last 16 bytes.
-A responder rejects a message D outside that range and a decrypted token
-whose length is not exactly `1 + saeIdLen + 16`.
+`qkemBytes` is the key ID plus a 16 byte AEAD tag, so message D is always 48
+bytes. A responder rejects any other length.
 
 Like every handshake message, message D follows a 2 byte length. With it
-the handshake is `2 + 1 + saeIdLen + 16 + 16 + 16` bytes longer than
-NoiseHFS. With a 52 character Ed25519 peer id as SAE ID that is 103 bytes.
+the handshake is 50 bytes longer than NoiseHFS.
+
+The token does not say whose key it names. The responder already knows: the
+initiator signed message C, and its SAE ID is its peer id (next section). A
+deployment in which SAE IDs are not peer ids would need a mapping from one
+to the other at the responder, or the SAE ID back in the token. Neither is
+specified.
 
 ### SAE IDs
 
@@ -107,18 +122,20 @@ The initiator's `qkem` step runs in exactly this order:
 
 ```
 1. (keyId, K) = provider.getKey(responderSaeId)
-2. qkemBytes  = EncryptAndHash(qkemPlaintext)   # under the se-derived key
+2. qkemBytes  = EncryptAndHash(keyId)           # under the se-derived key
 3. MixKey(K)                                    # AFTER encrypting the token
 ```
 
 and the responder mirrors it:
 
 ```
-1. qkemPlaintext = DecryptAndHash(qkemBytes)
-2. check that initiatorSaeId is the peer that signed message C
-3. K = provider.getKeyWithId(initiatorSaeId, keyId)
-4. MixKey(K)
+1. keyId = DecryptAndHash(qkemBytes)
+2. K = provider.getKeyWithId(initiatorSaeId, keyId)
+3. MixKey(K)
 ```
+
+where `initiatorSaeId` is the peer id whose signature in message C was
+verified when message C arrived.
 
 This is the `ekem1` rule again. Mixing `K` before the token is encrypted
 on one side only produces divergent chaining keys and breaks the handshake.
@@ -137,15 +154,16 @@ it does in XX and in NoiseHFS. An initiator whose responder had no such key,
 or a different one, finds out on its first read from the connection, which
 fails because the responder has hung up.
 
-### Binding the SAE ID to the identity
+### Whose key is spent
 
-The SAE ID in `qkem` selects whose key is spent. The responder checks the
-signature in the payload of message C and that the peer id it belongs to is
-this SAE ID, written in its usual string form, and ends the handshake if
-either fails. It does this before it asks its key manager for anything.
-Without the check, a peer that got hold of a key issued to another SAE could
-use it under its own identity, and any peer could have keys looked up in
-another's name.
+The responder verifies the signature in the payload of message C when that
+message arrives, before it reads message D. The signature ties the identity
+to a static key; that the peer holds that static key is shown when the token
+in message D decrypts. The key manager is asked only after both. It is asked
+for the key in the name of that peer id and no other, so a peer cannot have keys
+looked up in another's name. A peer that got hold of a key issued to another
+SAE cannot use it under its own identity either: the key manager is asked
+for that key ID as issued to the authenticated peer, and has none.
 
 ### Failure
 
@@ -284,7 +302,7 @@ keys come from a file.
 transport keys. Messages B and C, with both peers' signed identities, and
 the `qkem` token itself are encrypted under keys derived from X25519 and
 ML-KEM-768 alone. Someone who breaks both learns the
-identities of the two peers, their SAE IDs and the key ID. They do not learn
+identities of the two peers and the key ID. They do not learn
 `K`, which never crosses the connection.
 
 **Neither side asks for a key before it knows its peer, and peer ids are
@@ -292,8 +310,8 @@ free.** The initiator verifies the responder's signed identity from message
 B before it asks its key manager for anything, as `/noise` in this
 repository does and NoiseHFS does not. Someone who answers a dial and is not
 the peer that was dialled therefore costs the initiator no key. The
-responder verifies the initiator's identity from message C, and that the SAE
-ID in `qkem` is that identity, before it asks for the key `qkem` names. What
+responder verifies the initiator's identity from message C before it asks
+for the key `qkem` names, and asks in that identity's name. What
 this settles is whose keys are asked for. It does not settle who may ask:
 nothing here keeps a list of peers that are allowed a key, and anyone can
 make a peer id. A peer needs a valid key ID, issued for this responder and
@@ -309,7 +327,7 @@ manager is asked, and the charge is given back when the handshake completes
 with the tag check passed. A lookup that ends any other way (no such key,
 a key that fails the tag check, a key manager that fails or does not
 answer) stays charged for one minute. A message D that fails before the
-lookup, for instance on its SAE ID, is not charged. An
+lookup, for instance on its length, is not charged. An
 address with five lookups charged gets no more: its handshakes fail with
 `NoiseQKD qkem, too many failed key lookups from this address` and the key
 manager is not asked. Both numbers are `QkdLookupLimit`, set through

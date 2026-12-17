@@ -1,4 +1,4 @@
-# Scratch benchmark, not part of the repository. Handshake time of /noise,
+# Handshake time of /noise,
 # NoiseHFS and NoiseQKD over TCP on the loopback interface, and the time of
 # one key fetch over plain HTTP and over HTTPS with a client certificate
 # configured. Everything runs in one process on one event loop.

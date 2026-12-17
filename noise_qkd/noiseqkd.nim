@@ -34,7 +34,7 @@ import nimcrypto/utils
 import libp2p/stream/connection
 import libp2p/peerid
 import libp2p/utils/[opt, bytesview, redact]
-import stew/[byteutils, endians2]
+import stew/endians2
 import libp2p/crypto/[crypto, chacha20poly1305, curve25519, mlkem768]
 import libp2p/protocols/secure/[secure, noisecommon]
 import ./[qkd014, noiseqkdlimit]
@@ -57,10 +57,9 @@ const
     ## under `HandshakeTimeout`: the connection's own timeout only bounds
     ## reads from the peer, not a key manager that stops answering.
 
-  MaxSaeIdLen = 255 # the SAE ID length is one byte on the wire
-  # qkem plaintext: [1 B] SAE ID length, the SAE ID, [16 B] key ID.
-  MinQkemLen = 1 + 1 + QkdKeyIdLen + ChaChaPolyTag.len
-  MaxQkemLen = 1 + MaxSaeIdLen + QkdKeyIdLen + ChaChaPolyTag.len
+  # qkem plaintext: the 16 byte key ID and nothing else. Whose key it is
+  # follows from who signed message C.
+  QkemLen = QkdKeyIdLen + ChaChaPolyTag.len
 
 type
   HandshakeStateQKD = object
@@ -87,7 +86,7 @@ type
   InboundResult = object
     res: HandshakeResult
     # The initiator, authenticated from message C before any key was asked
-    # for, and the same peer as the SAE ID in `qkem`.
+    # for. Its peer id is the SAE ID the key is looked up under.
     remoteIdentity: RemoteIdentity
     # The key lookup this handshake was charged for: where it came from and
     # when. `handshake` gives it back if the handshake completes.
@@ -98,7 +97,6 @@ type
     rng: Rng
     localPrivateKey: PrivateKey
     localPublicKey: seq[byte]
-    localSaeId: string # this node's SAE ID: its peer ID in string form
     noiseKeys: noisecommon.KeyPair
     commonPrologue: seq[byte]
     muxers: seq[ProtoCodec]
@@ -109,9 +107,7 @@ type
   NoiseQKDHandshakeError* = object of NoiseHandshakeError
     ## A malformed handshake message, a key provider that did not deliver,
     ## or a source that has used up its key lookups. Failures of the peer
-    ## authentication shared with `/noise` raise `NoiseHandshakeError`, and
-    ## among them is a `qkem` token whose SAE ID is not the peer that signed
-    ## the handshake.
+    ## authentication shared with `/noise` raise `NoiseHandshakeError`.
 
 redactType(HandshakeStateQKD, exported = false)
 redactType(OutboundResult, exported = false)
@@ -134,6 +130,17 @@ proc issueKey(
     raise (ref NoiseQKDHandshakeError)(
       msg: "NoiseQKD qkem, key provider failed: " & e.msg, parent: e
     )
+
+proc payloadPeerId(payload: seq[byte]): PeerId {.raises: [NoiseHandshakeError].} =
+  ## The peer id that the identity key in a handshake payload stands for.
+  ## Nothing is verified here: `authenticateRemote` does that.
+  let msg = NoiseHandshakePayloadMsg.decode(payload).valueOr:
+    raise (ref NoiseHandshakeError)(msg: "NoiseQKD s, malformed handshake payload")
+  var key: PublicKey
+  if msg.identityKey.isNone or not key.init(msg.identityKey.get()):
+    raise (ref NoiseHandshakeError)(msg: "NoiseQKD s, no identity key in the payload")
+  PeerId.init(key).valueOr:
+    raise (ref NoiseHandshakeError)(msg: "NoiseQKD s, invalid remote peer id")
 
 proc collectKey(
     p: NoiseQKD, peerSaeId: string, id: QkdKeyId
@@ -230,11 +237,7 @@ proc handshakeXXHFSQKDOutbound(
       hs.qkdKey = issued.key
       burnMem(issued.key)
 
-      var qkem = newSeqOfCap[byte](1 + p.localSaeId.len + QkdKeyIdLen)
-      qkem.add(byte(p.localSaeId.len))
-      qkem.add(p.localSaeId.toBytes())
-      qkem.add(issued.id)
-      let qkemBytes = hs.ss.encryptAndHash(qkem)
+      let qkemBytes = hs.ss.encryptAndHash(issued.id)
       hs.ss.mixKey(hs.qkdKey.bytes) # after encrypt, same rule as ekem1
       burnMem(hs.qkdKey)
 
@@ -253,7 +256,7 @@ proc handshakeXXHFSQKDOutbound(
     burnMem(hs)
 
 proc handshakeXXHFSQKDInbound(
-    p: NoiseQKD, conn: RawConn, p2pSecret: seq[byte]
+    p: NoiseQKD, conn: RawConn, p2pSecret: seq[byte], expectedId: Opt[PeerId]
 ): Future[InboundResult] {.async: (raises: [CancelledError, LPStreamError]).} =
   var hs = HandshakeStateQKD.init()
 
@@ -308,6 +311,7 @@ proc handshakeXXHFSQKDInbound(
     var
       remoteP2psecret: seq[byte]
       remoteIdentity: RemoteIdentity
+      initiatorId: PeerId
       lookupFrom: string
       lookupAt: Moment
     block: # <- s, se
@@ -327,37 +331,27 @@ proc handshakeXXHFSQKDInbound(
 
       remoteP2psecret = hs.ss.decryptAndHash(msg.data())
 
+      # Whose keys are asked for is the peer that signed this message, and
+      # that is settled here, before message D is read and long before the
+      # key manager hears of it: a peer cannot have keys looked up in
+      # another's name.
+      initiatorId = payloadPeerId(remoteP2psecret)
+      # A caller that expects one peer gets that peer or no handshake.
+      remoteIdentity = authenticateRemote(
+        remoteP2psecret, hs.rs, Opt.some(expectedId.get(initiatorId)), false
+      )
+
     block: # <- qkem
       let msg = await conn.receiveHSMessage()
 
-      # The message is the token and the tag of an empty payload, so its
-      # length gives the token's.
-      if msg.len < MinQkemLen + ChaChaPolyTag.len:
+      # The token and the tag of an empty payload: one length only.
+      if msg.len < QkemLen + ChaChaPolyTag.len:
         raise (ref NoiseQKDHandshakeError)(msg: "NoiseQKD qkem, expected more data")
-      if msg.len > MaxQkemLen + ChaChaPolyTag.len:
+      if msg.len > QkemLen + ChaChaPolyTag.len:
         raise (ref NoiseQKDHandshakeError)(msg: "NoiseQKD qkem, invalid length")
-      let
-        qkemLen = msg.len - ChaChaPolyTag.len
-        qkem = hs.ss.decryptAndHash(msg.toOpenArray(0, qkemLen - 1))
-
-      let saeIdLen = int(qkem[0])
-      if saeIdLen == 0 or qkem.len != 1 + saeIdLen + QkdKeyIdLen:
-        raise (ref NoiseQKDHandshakeError)(msg: "NoiseQKD qkem, malformed token")
-      let initiatorSaeId = string.fromBytes(qkem.toOpenArray(1, saeIdLen))
+      let qkem = hs.ss.decryptAndHash(msg.toOpenArray(0, QkemLen - 1))
       var keyId: QkdKeyId
-      keyId[0 .. keyId.high] = qkem.toOpenArray(1 + saeIdLen, qkem.high)
-
-      # The SAE ID selects whose keys are asked for. It has to be the peer
-      # that signed message C, and that is settled before the key manager
-      # hears of it: a peer cannot have keys looked up in another's name.
-      let claimed = PeerId.init(initiatorSaeId).valueOr:
-        raise
-          (ref NoiseQKDHandshakeError)(msg: "NoiseQKD qkem, SAE ID is not a peer id")
-      if $claimed != initiatorSaeId:
-        raise
-          (ref NoiseQKDHandshakeError)(msg: "NoiseQKD qkem, SAE ID is not a peer id")
-      remoteIdentity =
-        authenticateRemote(remoteP2psecret, hs.rs, Opt.some(claimed), false)
+      keyId[0 .. keyId.high] = qkem.toOpenArray(0, qkem.high)
 
       # Peer ids cost nothing to make, so an authenticated peer can still
       # name keys that do not exist. The lookup is charged to the address it
@@ -369,12 +363,12 @@ proc handshakeXXHFSQKDInbound(
           msg: "NoiseQKD qkem, too many failed key lookups from this address"
         )
 
-      hs.qkdKey = await p.collectKey(initiatorSaeId, keyId)
+      hs.qkdKey = await p.collectKey($initiatorId, keyId)
       hs.ss.mixKey(hs.qkdKey.bytes) # after decrypt, mirroring the sender's order
       burnMem(hs.qkdKey)
 
       # A key that differs from the initiator's fails here, on the tag.
-      discard hs.ss.decryptAndHash(msg.toOpenArray(qkemLen, msg.high))
+      discard hs.ss.decryptAndHash(msg.toOpenArray(QkemLen, msg.high))
 
     return InboundResult(
       res: hs.ss.toHandshakeResult(remoteP2psecret, hs.rs),
@@ -421,7 +415,7 @@ method handshake*(
     authenticatedRemote = Opt.some(outbound.remoteIdentity)
     burnMem(outbound.res)
   else:
-    var inbound = await handshakeXXHFSQKDInbound(p, conn, payload)
+    var inbound = await handshakeXXHFSQKDInbound(p, conn, payload, peerId)
     handshakeRes = inbound.res
     authenticatedRemote = Opt.some(inbound.remoteIdentity)
     lookupFrom = inbound.lookupFrom
@@ -456,14 +450,11 @@ proc newNoiseQKD(
   let
     publicKey = privateKey.getPublicKey().expect("Expected valid Private Key")
     pkBytes = publicKey.getBytes().expect("Couldn't get public Key bytes")
-    localSaeId = $PeerId.init(publicKey).expect("Couldn't derive the local peer id")
-  doAssert localSaeId.len in 1 .. MaxSaeIdLen, "peer id does not fit an SAE ID"
 
   let noiseQKD = NoiseQKD.new(NoiseQKDCodec)
   noiseQKD.rng = rng
   noiseQKD.localPrivateKey = privateKey
   noiseQKD.localPublicKey = pkBytes
-  noiseQKD.localSaeId = localSaeId
   noiseQKD.provider = provider
   noiseQKD.providerTimeout = providerTimeout
   noiseQKD.lookups = QkdLookupLimiter.new(lookupLimit)
