@@ -143,7 +143,7 @@ here has been bought or tested.
 | 3, polarising film | **Unknown at 405 nm.** Film made for displays can lose most of its extinction in the violet. Measure it on the classical bench with a 405 nm module before buying any detector (see the first test below). |
 | 15, glasses for 635 to 680 nm | **Do not protect at 405 nm.** A second pair rated for 405 nm is needed (item S2). |
 | 21, 635 nm collimated modules | Do not buy for this path. |
-| 22 to 24, cubes and wave plate for 633 nm | Do not buy for this path: they are made for red. Parts for 405 nm have not been priced. |
+| 22 to 24, cubes and wave plate for 633 nm | Do not buy for this path: they are made for red. The 405 nm versions are priced below and cost several times as much. |
 | 29, glass polariser 400 to 700 nm | Covers 405 nm on its stated range. The one reference polariser worth having early. |
 
 ### Stage S: one detector counting photons
@@ -151,20 +151,61 @@ here has been bought or tested.
 First milestone: one detector counting photons from a dimmed 405 nm pulse,
 with click statistics that match a Poisson source.
 
+**How to read these prices.** Looked up on 2026-12-18. DigiKey prices were
+read from the live product page. Thorlabs, Edmund, Amazon and the other
+shops refuse automatic readers, so their prices come from a crawler's copy
+of the product page and may be a few days old; Amazon rows show no stock.
+Shipping, customs and delivery to Nigeria were not checked for any item.
+AliExpress was not searched for this section.
+
 | # | Part | Spec | Count | Why | Price | Where |
 |---|---|---|---|---|---|---|
-| S1 | 405 nm laser module | 5 mW, 3 to 5 V | 2 used, buy 4 | The source at the detector's best wavelength | about $9 each (unconfirmed) | AliExpress or eBay |
-| S2 | Laser safety glasses for 405 nm | marked OD4+ over a range that includes 405 nm, for example 190 to 540 nm | 2 | 405 nm is at the edge of what the eye sees, so the beam looks far dimmer than it is. Ask the seller for the test certificate. | not priced | |
-| S3 | SiPM on an evaluation board | onsemi MICROFC-SMTPA-10035-GEVB (pin adapter) or MICROFC-SMA-10035-GEVB (SMA) | 1 | 1 mm sensor: dark count 30 kHz typical, a tenth of the 3 mm part. The board avoids reflow soldering. | $138.60 (not stocked, 3 weeks) or $188.59 (2 in stock) | DigiKey |
-| S4 | Bias supply | 27 to 30 V, adjustable, low ripple | 1 | Sets the over-voltage above the 24.2 to 24.7 V breakdown | $5 to $30 (unconfirmed) | |
-| S5 | Amplifier and fast comparator | for millivolt pulses under 2 ns wide | 1 | Turns detector pulses into logic levels | $10 to $30 (unconfirmed) | |
-| S6 | Absorptive neutral density filters | to a total optical density of 7 or more | 1 set | Brings a pulse below one photon. Optical densities add. | $20 to $50 (unconfirmed) | |
-| S7 | Raspberry Pi Pico 2 | | 2 | Pulse trigger and gated counter; 7.5 ns timing steps were reported for the earlier Pico | $6.12 each | DigiKey |
-| S8 | Time-to-digital converter | TI TDC7200PW, with a TSSOP adapter board | 2 | Arrival-time histograms at 55 ps resolution | $4.42 each | DigiKey |
-| S9 | Light-tight box, SMA leads, a lens | | 1 set | Stray light is the first thing that swamps a single-photon detector | $25 to $50 (unconfirmed) | |
+| S1 | 405 nm laser module | sold as 5 mW, 3 to 5 V, 12 mm, focusable; runs 45 s on, 15 s off | 2 used, buy 4 | The source at the detector's best wavelength | $8.80 each, $35.20 | [Amazon](https://www.amazon.com/BEINME-Adjustable-Dot-Positioning-beam/dp/B0CYL38NYL) |
+| S2 | Laser safety glasses for 405 nm | 190 to 540 nm, OD6+ as sold, 50% visible light through | 2 | See the safety notes. The seller states EN 207:2017; no protection level is given | $39.99 each, $79.98 | [Amazon](https://www.amazon.com/MCWlaser-190-540nm-Protective-Ultraviolet-Absorption/dp/B088WN62C7), or $39.00 from [the maker](https://www.mcwlaser.net/products/mcwlaser-laser-goggle-190-540nm-safety-protective-glasses-ep-3-absorption-type) |
+| S3 | SiPM on an evaluation board | onsemi MICROFC-SMTPA-10035-GEVB (pin adapter), or MICROFC-SMA-10035-GEVB (SMA) | 1 | 1 mm sensor: dark count 30 kHz typical, a tenth of the 3 mm part. The board avoids reflow soldering | $138.60, not stocked, 3 weeks; or $188.59, 2 in stock | [DigiKey, pin adapter](https://www.digikey.com/en/products/detail/onsemi/MICROFC-SMTPA-10035-GEVB/9744741); [DigiKey, SMA](https://www.digikey.com/en/products/detail/onsemi/MICROFC-SMA-10035-GEVB/9744734) |
+| S4 | Bias supply | MT3608 boost module, 2 to 24 V in, up to 28 V out, set by a trimmer | 1 used, pack of 10 | Sets the over-voltage above the 24.2 to 24.7 V breakdown. 28 V is its stated limit, which gives about 3.5 V over breakdown. It is a plain switching converter: it needs a filter after it, not priced | $6.99 per 10 | [Amazon](https://www.amazon.com/dp/B08NV16WNH) |
+| S5 | Fast comparator | LTC6752IS5 (5 ns), or TLV3501AIDBVR (10 ns), both SOT-23 size | 2 | Turns detector pulses into logic levels | $6.16 each; or $4.64 each | [DigiKey, LTC6752](https://www.digikey.com/en/products/detail/analog-devices-inc/LTC6752IS5-TRMPBF/5080561); [DigiKey, TLV3501](https://www.digikey.com/en/products/detail/texas-instruments/TLV3501AIDBVR/4135047) |
+| S6 | Absorptive neutral density filters | Thorlabs NE510B, NE520B, NE530B, NE540B: 12.7 mm, OD 1, 2, 3 and 4 | 1 of each | Stack to a nominal OD 10. **The density is specified at 633 nm only**; measure each at 405 nm | $26.35 each, $105.40 | [Thorlabs](https://www.thorlabs.com/item/NE510B) (the others at the same address with their part number) |
+| S7 | Raspberry Pi Pico 2 | SC1631 | 2 | Pulse trigger and gated counter; 7.5 ns timing steps were reported for the earlier Pico | $6.12 each, $12.24 | [DigiKey](https://www.digikey.com/en/products/detail/raspberry-pi/SC1631/24627136) |
+| S8 | Time-to-digital converter | TI TDC7200PW, 14-pin TSSOP | 2 | Arrival-time histograms at 55 ps resolution | $4.42 each, $8.84 | [DigiKey](https://www.digikey.com/en/products/detail/texas-instruments/TDC7200PW/5213897) |
+| S9 | Adapter board for S8 | TSSOP-14 to DIP, Aries LCQT-TSSOP14 | 2 | Makes the TDC7200 usable on a breadboard | $4.63 each, $9.26 | [DigiKey](https://www.digikey.com/product-detail/en/aries-electronics/LCQT-TSSOP14/A882AR-ND/4754590) |
+| S10 | Polarising film specified for 400 to 700 nm | Thorlabs LPVISE2X2, 50 x 50 mm sheet | 1 | A polariser with a stated range that reaches 405 nm, to cut up. The mounted version of this film is given as better than 100:1 from 400 to 500 nm; the sheet's own page gives no figure | $10.41 | [Thorlabs](https://www.thorlabs.com/thorproduct.cfm?partnumber=LPVISE2X2) |
+| S11 | Amplifier for the detector's fast output, filter parts for S4, light-tight box, SMA leads, a lens | | 1 set | Stray light is the first thing that swamps a single-photon detector | not priced | |
 
-About **$230 to $420**, most of it the detector board. An oscilloscope
-(item 31) is in practice required as well.
+**Priced items: about $419** with the pin-adapter board, **about $469** with
+the SMA board that is in stock. S11 is extra. An oscilloscope (item 31) is in
+practice required as well.
+
+Two cautions on S1 and S2, since they are the safety items:
+
+- No hobby listing found states a laser class or a measured power. "5 mW" is
+  the seller's word. A different cheap module titled "5mW-10mW" lists 6 to
+  29 mW in its own table. Treat every one of these as stronger than its
+  label until measured.
+- The glasses' certification is the seller's claim. Thorlabs LG3 glasses
+  (180 to 532 nm, OD 7+, with a certificate) are $190.59 a pair:
+  [Thorlabs](https://www.thorlabs.com/thorproduct.cfm?partnumber=LG3).
+
+### Optics at 405 nm: what the listings say
+
+Checked on 2026-12-18, same sources as above. The short version: **laboratory
+cubes and wave plates for 405 nm cost several times the red ones, and the
+four-state rig does not need them.** Four lasers behind film polarisers at
+0, 90, 45 and 135 degrees need no wave plate, and film can do the
+receiver's analysis as it does in the must-have tier.
+
+| Part | Option | Stated range | Price | Note |
+|---|---|---|---|---|
+| Polarising beam splitter cube | [Thorlabs PBS101](https://www.thorlabs.com/thorproduct.cfm?partnumber=PBS101), 10 mm | 420 to 680 nm | $237.69 | **405 nm is outside its stated range** |
+| | [Edmund #71-024](https://www.edmundoptics.com/p/127mm-405nm-high-energy-polarizing-cube-beamsplitter/53499/), 12.7 mm | 395 to 415 nm, 1000:1 | $875.00 | The only cube found that is specified at 405 nm |
+| Non-polarising 50:50 cube | [Thorlabs BS010](https://www.thorlabs.com/thorproduct.cfm?partnumber=BS010), 10 mm | 400 to 700 nm | $191.94 | Its split at 405 nm was not read |
+| Half-wave plate | [Thorlabs WPH05ME-405](https://www.thorlabs.com/item/WPH05ME-405), 12.7 mm polymer, mounted | 405 nm | $311.54 | |
+| | [Edmund #91-011](https://www.edmundoptics.com/p/405nm-lambda2-polymer-waveplate/32522/), 25 mm polymer | 405 nm | $332.00 | |
+| Mounted film polariser | [Thorlabs LPVISE100-A](https://www.thorlabs.com/thorproduct.cfm?partnumber=LPVISE100-A), 25 mm | better than 100:1 from 400 to 500 nm | $113.40 | The reference polariser for the first test below |
+
+Two passive basis choices at the receiver would need one 50:50 cube
+($191.94) if film is used for the rest. Nothing in this table is needed for
+Stage S.
 
 **Three tests, in this order:**
 
@@ -179,10 +220,14 @@ About **$230 to $420**, most of it the detector board. An oscilloscope
 
 ### Stage T: four-state BB84 at the single-photon level
 
-Three more detector boards ($416 to $566) or bare sensors on a board made
-for them, four matched pulsers, and polarisers and beam splitters for
-405 nm. Roughly **$700 to $1,500, unconfirmed**, and not worth pricing
-closely until Stage S has worked.
+Three more detector boards ($416 to $566), or bare sensors on a board made
+for them ($32.81 each at
+[DigiKey](https://www.digikey.com/en/products/detail/onsemi/MICROFC-10035-SMT-TR1/9744770),
+none in DigiKey's own stock on 2026-12-18), four matched pulsers, three more
+comparators, and one 50:50 cube. Roughly **$650 to $850 with boards and
+film polarisers**, by adding the prices above, and several hundred more
+with laboratory polarisers. Not worth pricing closely until Stage S has
+worked.
 
 ### Safety at 405 nm
 
