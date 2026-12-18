@@ -1,0 +1,252 @@
+(*
+  NoiseQKD in the symbolic model, for ProVerif 2.05.
+
+  The message order and every MixHash, MixKey and AEAD step follow
+  noise_qkd/noiseqkd.nim (handshakeXXHFSQKDOutbound and ...Inbound):
+
+    A  ->  e, e1
+    B  <-  e, ee, ekem1, s, es, payload
+    C  ->  s, se, payload
+    D  ->  qkem: the key ID encrypted, then MixKey(K), then an empty
+           payload encrypted
+
+  Two honest peers. A starts any number of handshakes, each with whatever
+  identity the attacker names; B answers any number, from anyone. The
+  attacker owns the network and may register identities of its own with the
+  key manager. A peer that runs both roles is not modelled: ProVerif 2.05
+  did not finish that model in 15 minutes.
+
+  As written here nothing is broken. Three kinds of line are commented out
+  and marked DH, KEM or QKD; run_models.py takes the comment marks off to
+  produce the models where that component is broken:
+
+    DH   every X25519 secret of an honest peer, ephemeral and static, is
+         given to the attacker when it is made
+    KEM  every ML-KEM decapsulation key is given to the attacker
+    QKD  every key the key manager issues to an honest peer is given to
+         the attacker
+
+  What is not modelled, so what no result here says anything about:
+  - one-time delivery of a key by the key manager (a table cannot forget)
+  - the key manager as a party that can be wrong or slow, and its TLS
+  - a peer's identity key or a single session's secrets leaking alone
+  - a break that happens after the handshake (only "broken from the start")
+  - key lengths, nonce limits, timing, and anything computational: the
+    hash, HKDF and AEAD are perfect here
+  - the per-address limiter and every other defence against load
+*)
+
+free c: channel.
+
+type key.
+type G.
+type exp.
+type kemsk.
+type kempk.
+type kemseed.
+type idsk.
+type idpk.
+type nonce.
+
+(* X25519 *)
+const g: G.
+fun expn(G, exp): G.
+equation forall x: exp, y: exp; expn(expn(g, x), y) = expn(expn(g, y), x).
+
+(* ML-KEM: a ciphertext and a shared secret from a public key and fresh
+   randomness *)
+fun kpk(kemsk): kempk.
+fun kemct(kempk, kemseed): bitstring.
+fun kemss(kempk, kemseed): key.
+reduc forall sk: kemsk, r: kemseed; decap(sk, kemct(kpk(sk), r)) = kemss(kpk(sk), r).
+
+(* The libp2p identity key signs the Noise static key *)
+fun idpub(idsk): idpk.
+fun sign(idsk, G): bitstring.
+reduc forall k: idsk, m: G; verify(sign(k, m), idpub(k)) = m.
+
+(* Encodings *)
+fun G2b(G): bitstring [data, typeConverter].
+fun kempk2b(kempk): bitstring [data, typeConverter].
+fun key2b(key): bitstring [data, typeConverter].
+
+(* The symmetric state: MixHash, and the two outputs of the HKDF in MixKey *)
+const h0: bitstring.
+const ck0: key.
+const empty: bitstring.
+const n0: nonce.
+const n1: nonce.
+fun mixh(bitstring, bitstring): bitstring.
+fun kdfck(key, bitstring): key.
+fun kdfk(key, bitstring): key.
+fun split1(key): key.
+fun split2(key): key.
+
+(* ChaCha20-Poly1305 with associated data: key, nonce, associated data,
+   plaintext *)
+fun aead(key, nonce, bitstring, bitstring): bitstring.
+reduc forall k: key, n: nonce, ad: bitstring, m: bitstring;
+  adec(k, n, ad, aead(k, n, ad, m)) = m.
+
+(* The key manager: key ID, master SAE, slave SAE, key. An SAE ID is the
+   peer's identity, as NoiseQKD has it. *)
+table qkd(bitstring, idpk, idpk, key).
+
+free skA, skB: idsk [private].
+free secretI, secretR: bitstring [private].
+
+event InitGotB(idpk, idpk, bitstring).
+event RespSentB(idpk, bitstring).
+event InitSentD(idpk, idpk, bitstring, key, bitstring).
+event RespEnd(idpk, idpk, bitstring, key, bitstring).
+
+(* S1, S2: what each side sends under its transport key to an honest peer
+   stays secret. *)
+query attacker(secretI).
+query attacker(secretR).
+
+(* A1: when the initiator has accepted message B from an honest peer, that
+   peer sent it, in a session with the same handshake hash. *)
+query h: bitstring;
+  event(InitGotB(idpub(skA), idpub(skB), h)) ==> event(RespSentB(idpub(skB), h)).
+
+(* R: the handshake can finish at all. "false" is the wanted answer here:
+   it means ProVerif found a run that reaches the end. *)
+query kid: bitstring, K: key, h: bitstring;
+  event(RespEnd(idpub(skA), idpub(skB), kid, K, h)).
+
+(* A2, asked last because it is by far the slowest: when the responder
+   finishes with an honest peer, that peer sent message D for the same key
+   ID, the same key and the same handshake hash. *)
+query kid: bitstring, K: key, h: bitstring;
+  event(RespEnd(idpub(skA), idpub(skB), kid, K, h))
+  ==> event(InitSentD(idpub(skA), idpub(skB), kid, K, h)).
+
+let initiator(skI: idsk, sI: exp, pkR: idpk, honest: idpk) =
+  new eI: exp;
+  new kI: kemsk;
+  (*DH out(c, eI); *)
+  (*KEM out(c, kI); *)
+  let EI = expn(g, eI) in
+  let KI = kpk(kI) in
+  let h1 = mixh(mixh(mixh(h0, G2b(EI)), kempk2b(KI)), empty) in
+  out(c, (EI, KI));
+  (* message B *)
+  in(c, (ER: G, c1: bitstring, c2: bitstring, c3: bitstring));
+  let h2 = mixh(h1, G2b(ER)) in
+  let ee = G2b(expn(ER, eI)) in
+  let ck1 = kdfck(ck0, ee) in
+  let k1 = kdfk(ck0, ee) in
+  let ct = adec(k1, n0, h2, c1) in
+  let h3 = mixh(h2, c1) in
+  let ss = key2b(decap(kI, ct)) in
+  let ck2 = kdfck(ck1, ss) in
+  let k2 = kdfk(ck1, ss) in
+  let G2b(SR: G) = adec(k2, n0, h3, c2) in
+  let h4 = mixh(h3, c2) in
+  let es = G2b(expn(SR, eI)) in
+  let ck3 = kdfck(ck2, es) in
+  let k3 = kdfk(ck2, es) in
+  let (=pkR, sigR: bitstring) = adec(k3, n0, h4, c3) in
+  let h5 = mixh(h4, c3) in
+  if verify(sigR, pkR) = SR then
+  event InitGotB(idpub(skI), pkR, h5);
+  (* message C *)
+  let c4 = aead(k3, n1, h5, G2b(expn(g, sI))) in
+  let h6 = mixh(h5, c4) in
+  let se = G2b(expn(ER, sI)) in
+  let ck4 = kdfck(ck3, se) in
+  let k4 = kdfk(ck3, se) in
+  let c5 = aead(k4, n0, h6, (idpub(skI), sign(skI, expn(g, sI)))) in
+  let h7 = mixh(h6, c5) in
+  out(c, (c4, c5));
+  (* message D: a new key from the key manager for this peer *)
+  new kid: bitstring;
+  new K: key;
+  insert qkd(kid, idpub(skI), pkR, K);
+  (*QKD out(c, K); *)
+  let c6 = aead(k4, n1, h7, kid) in
+  let h8 = mixh(h7, c6) in
+  let ck5 = kdfck(ck4, key2b(K)) in
+  let k5 = kdfk(ck4, key2b(K)) in
+  let c7 = aead(k5, n0, h8, empty) in
+  let h9 = mixh(h8, c7) in
+  event InitSentD(idpub(skI), pkR, kid, K, h9);
+  out(c, (c6, c7));
+  if pkR = honest then
+  out(c, aead(split1(ck5), n0, empty, secretI)).
+
+let responder(skR: idsk, sR: exp, honest: idpk) =
+  (* message A *)
+  in(c, (EI: G, KI: kempk));
+  let h1 = mixh(mixh(mixh(h0, G2b(EI)), kempk2b(KI)), empty) in
+  (* message B *)
+  new eR: exp;
+  new r: kemseed;
+  (*DH out(c, eR); *)
+  let ER = expn(g, eR) in
+  let h2 = mixh(h1, G2b(ER)) in
+  let ee = G2b(expn(EI, eR)) in
+  let ck1 = kdfck(ck0, ee) in
+  let k1 = kdfk(ck0, ee) in
+  let c1 = aead(k1, n0, h2, kemct(KI, r)) in
+  let h3 = mixh(h2, c1) in
+  let ss = key2b(kemss(KI, r)) in
+  let ck2 = kdfck(ck1, ss) in
+  let k2 = kdfk(ck1, ss) in
+  let c2 = aead(k2, n0, h3, G2b(expn(g, sR))) in
+  let h4 = mixh(h3, c2) in
+  let es = G2b(expn(EI, sR)) in
+  let ck3 = kdfck(ck2, es) in
+  let k3 = kdfk(ck2, es) in
+  let c3 = aead(k3, n0, h4, (idpub(skR), sign(skR, expn(g, sR)))) in
+  let h5 = mixh(h4, c3) in
+  event RespSentB(idpub(skR), h5);
+  out(c, (ER, c1, c2, c3));
+  (* message C: the initiator is authenticated here, before the key
+     manager is asked anything *)
+  in(c, (c4: bitstring, c5: bitstring));
+  let G2b(SI: G) = adec(k3, n1, h5, c4) in
+  let h6 = mixh(h5, c4) in
+  let se = G2b(expn(SI, eR)) in
+  let ck4 = kdfck(ck3, se) in
+  let k4 = kdfk(ck3, se) in
+  let (pkI: idpk, sigI: bitstring) = adec(k4, n0, h6, c5) in
+  let h7 = mixh(h6, c5) in
+  if verify(sigI, pkI) = SI then
+  (* message D *)
+  in(c, (c6: bitstring, c7: bitstring));
+  let kid = adec(k4, n1, h7, c6) in
+  let h8 = mixh(h7, c6) in
+  get qkd(=kid, =pkI, =idpub(skR), K) in
+  let ck5 = kdfck(ck4, key2b(K)) in
+  let k5 = kdfk(ck4, key2b(K)) in
+  if adec(k5, n0, h8, c7) = empty then
+  let h9 = mixh(h8, c7) in
+  if pkI = honest then
+  event RespEnd(pkI, idpub(skR), kid, K, h9);
+  out(c, aead(split2(ck5), n0, empty, secretR)).
+
+(* An SAE the attacker owns. It proves which one by giving its identity
+   key, which it cannot do for A or B. *)
+let attackerGetsKey =
+  in(c, (skE: idsk, slave: idpk));
+  new kid: bitstring;
+  new K: key;
+  insert qkd(kid, idpub(skE), slave, K);
+  out(c, (kid, K)).
+
+let attackerCollectsKey =
+  in(c, (skE: idsk, master: idpk, kid: bitstring));
+  get qkd(=kid, =master, =idpub(skE), K) in
+  out(c, K).
+
+process
+  new sA: exp;
+  new sB: exp;
+  out(c, (idpub(skA), idpub(skB)));
+  (*DH out(c, (sA, sB)); *)
+  ( (!in(c, p: idpk); initiator(skA, sA, p, idpub(skB)))
+  | (!responder(skB, sB, idpub(skA)))
+  | (!attackerGetsKey)
+  | (!attackerCollectsKey) )
