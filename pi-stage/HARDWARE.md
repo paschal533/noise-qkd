@@ -120,8 +120,82 @@ The software is the same for both tiers.
 - The glasses block the red beam, so alignment is done at reduced power with
   a white card, not by taking them off.
 
-## What this hardware cannot do
+## What the two tiers above cannot do
 
-All of it is classical light. No part here is a single-photon source or
-detector, so the rig demonstrates the BB84 procedure and gives no security.
-Single-photon detectors are a different price class and are not listed.
+All of it is classical light. No part in the two tiers above is a
+single-photon source or detector, so that rig demonstrates the BB84
+procedure and gives no security. The next section is the path beyond it.
+
+## Single-photon path at 405 nm (decided 2026-12-18)
+
+The single-photon path uses **405 nm**, not red. The detectors within reach
+are silicon photomultipliers, and read off the onsemi C-Series datasheet
+plot they detect roughly 39% of photons at 405 nm against about 12% at
+650 nm. Prices in this section were looked up on 2026-12-18; those from
+DigiKey are from the product page, the rest are marked unconfirmed. Nothing
+here has been bought or tested.
+
+### What this changes in the lists above
+
+| Item above | For the 405 nm path |
+|---|---|
+| 1, red laser modules | Still worth $11 for learning alignment with a beam that is easy to see. Not the final source. |
+| 3, polarising film | **Unknown at 405 nm.** Film made for displays can lose most of its extinction in the violet. Measure it on the classical bench with a 405 nm module before buying any detector (see the first test below). |
+| 15, glasses for 635 to 680 nm | **Do not protect at 405 nm.** A second pair rated for 405 nm is needed (item S2). |
+| 21, 635 nm collimated modules | Do not buy for this path. |
+| 22 to 24, cubes and wave plate for 633 nm | Do not buy for this path: they are made for red. Parts for 405 nm have not been priced. |
+| 29, glass polariser 400 to 700 nm | Covers 405 nm on its stated range. The one reference polariser worth having early. |
+
+### Stage S: one detector counting photons
+
+First milestone: one detector counting photons from a dimmed 405 nm pulse,
+with click statistics that match a Poisson source.
+
+| # | Part | Spec | Count | Why | Price | Where |
+|---|---|---|---|---|---|---|
+| S1 | 405 nm laser module | 5 mW, 3 to 5 V | 2 used, buy 4 | The source at the detector's best wavelength | about $9 each (unconfirmed) | AliExpress or eBay |
+| S2 | Laser safety glasses for 405 nm | marked OD4+ over a range that includes 405 nm, for example 190 to 540 nm | 2 | 405 nm is at the edge of what the eye sees, so the beam looks far dimmer than it is. Ask the seller for the test certificate. | not priced | |
+| S3 | SiPM on an evaluation board | onsemi MICROFC-SMTPA-10035-GEVB (pin adapter) or MICROFC-SMA-10035-GEVB (SMA) | 1 | 1 mm sensor: dark count 30 kHz typical, a tenth of the 3 mm part. The board avoids reflow soldering. | $138.60 (not stocked, 3 weeks) or $188.59 (2 in stock) | DigiKey |
+| S4 | Bias supply | 27 to 30 V, adjustable, low ripple | 1 | Sets the over-voltage above the 24.2 to 24.7 V breakdown | $5 to $30 (unconfirmed) | |
+| S5 | Amplifier and fast comparator | for millivolt pulses under 2 ns wide | 1 | Turns detector pulses into logic levels | $10 to $30 (unconfirmed) | |
+| S6 | Absorptive neutral density filters | to a total optical density of 7 or more | 1 set | Brings a pulse below one photon. Optical densities add. | $20 to $50 (unconfirmed) | |
+| S7 | Raspberry Pi Pico 2 | | 2 | Pulse trigger and gated counter; 7.5 ns timing steps were reported for the earlier Pico | $6.12 each | DigiKey |
+| S8 | Time-to-digital converter | TI TDC7200PW, with a TSSOP adapter board | 2 | Arrival-time histograms at 55 ps resolution | $4.42 each | DigiKey |
+| S9 | Light-tight box, SMA leads, a lens | | 1 set | Stray light is the first thing that swamps a single-photon detector | $25 to $50 (unconfirmed) | |
+
+About **$230 to $420**, most of it the detector board. An oscilloscope
+(item 31) is in practice required as well.
+
+**Three tests, in this order:**
+
+1. *Before any detector is bought:* on the classical bench, measure the
+   polarising film's extinction at 405 nm with a photodiode. If it is poor,
+   the four-state stage needs glass polarisers, and that changes its cost.
+2. Dark and stray counts: count with the laser blocked, with gates from
+   10 ns to 1 microsecond, box open and closed.
+3. Photon number: scan filter combinations and fit the click probability
+   `1 - exp(-eta * mu)`. The fitted efficiency should agree with the
+   datasheet within a stated error.
+
+### Stage T: four-state BB84 at the single-photon level
+
+Three more detector boards ($416 to $566) or bare sensors on a board made
+for them, four matched pulsers, and polarisers and beam splitters for
+405 nm. Roughly **$700 to $1,500, unconfirmed**, and not worth pricing
+closely until Stage S has worked.
+
+### Safety at 405 nm
+
+- The eye is far less sensitive at 405 nm than at red, so a 5 mW violet beam
+  looks faint. Do not judge the hazard by brightness.
+- The red glasses (item 15) pass 405 nm. Wear the pair rated for the beam
+  that is on, and never run both colours unfiltered at once.
+- Many white cards and papers fluoresce blue under 405 nm, which helps to
+  find the beam at reduced power.
+
+### What even this cannot do
+
+It would not be secure key distribution. Four separate lasers can be told
+apart by spectrum, timing and beam shape, and detector blinding and
+backflash would be untested. What it can do is measure and publish those
+flaws on a cheap open rig.

@@ -46,39 +46,49 @@ proc report(name: string, samples: var seq[float]) =
 proc ms(d: Duration): float =
   d.nanoseconds.float / 1e6
 
-proc benchHandshake(
-    name: string, initiator, responder: Secure, responderId: PeerId, rounds: int
+type HandshakeCase = object
+  name: string
+  initiator, responder: Secure
+
+proc benchHandshakes(
+    cases: seq[HandshakeCase], responderId: PeerId, rounds: int
 ) {.async.} =
+  ## One handshake of each case in every round, in turn. A run of one case
+  ## after another would put whatever drifts over the life of the process
+  ## (heap, sockets waiting to close, other load) on the later cases only.
   let
     serverTransport: TcpTransport = TcpTransport.new(upgrade = Upgrade())
     clientTransport: TcpTransport = TcpTransport.new(upgrade = Upgrade())
   await serverTransport.start(@[TcpWildcardAddress])
-  var samples: seq[float]
+  var samples = newSeq[seq[float]](cases.len)
 
   for i in 0 ..< rounds + Warmup:
-    proc serve(): Future[void] {.async.} =
-      let conn = await serverTransport.accept()
-      let sconn = await responder.secure(conn, Opt.none(PeerId))
+    for c in 0 ..< cases.len:
+      let responder = cases[c].responder
+      proc serve(): Future[void] {.async.} =
+        let conn = await serverTransport.accept()
+        let sconn = await responder.secure(conn, Opt.none(PeerId))
+        await sconn.close()
+        await conn.close()
+
+      let
+        serveFut = serve()
+        conn = await clientTransport.dial(serverTransport.addrs[0])
+        start = Moment.now()
+        sconn = await cases[c].initiator.secure(conn, Opt.some(responderId))
+        took = Moment.now() - start
+      # The initiator's `secure` returns when it has sent the last message
+      # and split the keys; the responder finishes on its own just after.
+      await serveFut
       await sconn.close()
       await conn.close()
-
-    let
-      serveFut = serve()
-      conn = await clientTransport.dial(serverTransport.addrs[0])
-      start = Moment.now()
-      sconn = await initiator.secure(conn, Opt.some(responderId))
-      took = Moment.now() - start
-    # The initiator's `secure` returns when it has sent the last message and
-    # split the keys; the responder finishes on its own just after.
-    await serveFut
-    await sconn.close()
-    await conn.close()
-    if i >= Warmup:
-      samples.add(ms(took))
+      if i >= Warmup:
+        samples[c].add(ms(took))
 
   await serverTransport.stop()
   await clientTransport.stop()
-  report(name, samples)
+  for c in 0 ..< cases.len:
+    report(cases[c].name, samples[c])
 
 proc startKme(secure: bool): HttpServerRef =
   var key: array[QkdKeyLen, byte]
@@ -143,24 +153,28 @@ proc main() {.async.} =
     responderId = PeerId.init(responderKey).get()
     store = QkdMemoryStore.new()
 
-  await benchHandshake(
-    "handshake /noise",
-    Noise.new(rng(), initiatorKey, outgoing = true),
-    Noise.new(rng(), responderKey, outgoing = false),
-    responderId,
-    rounds,
-  )
-  await benchHandshake(
-    "handshake NoiseHFS",
-    NoiseHFS.new(rng(), initiatorKey),
-    NoiseHFS.new(rng(), responderKey),
-    responderId,
-    rounds,
-  )
-  await benchHandshake(
-    "handshake NoiseQKD (memory keys)",
-    NoiseQKD.new(rng(), initiatorKey, MemoryQkdProvider.new(store, $initiatorId, rng())),
-    NoiseQKD.new(rng(), responderKey, MemoryQkdProvider.new(store, $responderId, rng())),
+  await benchHandshakes(
+    @[
+      HandshakeCase(
+        name: "handshake /noise",
+        initiator: Noise.new(rng(), initiatorKey, outgoing = true),
+        responder: Noise.new(rng(), responderKey, outgoing = false),
+      ),
+      HandshakeCase(
+        name: "handshake NoiseHFS",
+        initiator: NoiseHFS.new(rng(), initiatorKey),
+        responder: NoiseHFS.new(rng(), responderKey),
+      ),
+      HandshakeCase(
+        name: "handshake NoiseQKD (memory keys)",
+        initiator: NoiseQKD.new(
+          rng(), initiatorKey, MemoryQkdProvider.new(store, $initiatorId, rng())
+        ),
+        responder: NoiseQKD.new(
+          rng(), responderKey, MemoryQkdProvider.new(store, $responderId, rng())
+        ),
+      ),
+    ],
     responderId,
     rounds,
   )

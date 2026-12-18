@@ -61,6 +61,12 @@ jobs:
           nim c -d:release --nimcache:../nimcache/demo --outdir:. qkd_dial.nim
           python3 run_demo.py
 
+      - name: Build the benchmark and run a few rounds of it
+        run: |
+          cd bench
+          nim c -d:release -d:chronicles_log_level=ERROR --nimcache:../nimcache/bench bench_qkd.nim
+          ./bench_qkd 20
+
       - name: BB84 keys into a NoiseQKD handshake, direct and over the relay
         run: |
           cd bb84-rig

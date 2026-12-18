@@ -266,3 +266,21 @@ def test_more_changed_fields_are_refused(network, field):
 def test_node_names_are_plain(tmp_path):
     with pytest.raises(ValueError):
         RelayNode("../a", {}, str(tmp_path))
+
+
+def test_a_packet_the_middle_node_cannot_pass_on_costs_it_no_link_key(tmp_path):
+    ab = link_stores(tmp_path, "ab", 16, start=0)
+    bc = link_stores(tmp_path, "bc", 4, start=100)  # B can send one key on
+    out = str(tmp_path)
+    nodes = {
+        "A": RelayNode("A", {"B": ab[0]}, out),
+        "B": RelayNode("B", {"A": ab[1], "C": bc[0]}, out),
+        "C": RelayNode("C", {"B": bc[1]}, out),
+    }
+    relay(nodes, ["A", "B", "C"], 1)
+    spent, relayed = set(nodes["B"].links["A"].used), nodes["B"].relayed
+    assert len(spent) == 2 and relayed == 1
+
+    with pytest.raises(RelayError, match="B has 0 unused keys to C, 2 needed"):
+        relay(nodes, ["A", "B", "C"], 1)
+    assert nodes["B"].links["A"].used == spent and nodes["B"].relayed == relayed

@@ -215,8 +215,17 @@ class RelayNode:
         mac_key, pad = link.look_up([mac_id, pad_id])
         if not hmac.compare_digest(tag, _mac(mac_key, packet)):
             raise RelayError("packet authentication failed")
-        if hop + 2 < len(path) and path[hop + 2] not in self.links:
-            raise RelayError("%s has no link to %s" % (self.name, path[hop + 2]))
+        if hop + 2 < len(path):
+            # Checked before anything is spent: a packet that cannot go on
+            # must not cost the keys it came in with.
+            onward = self.links.get(path[hop + 2])
+            if onward is None:
+                raise RelayError("%s has no link to %s" % (self.name, path[hop + 2]))
+            if onward.available() < 2:
+                raise RelayError(
+                    "%s has %d unused keys to %s, 2 needed"
+                    % (self.name, onward.available(), path[hop + 2])
+                )
         link.spend([mac_id, pad_id])
         key = _xor(cipher, pad)
         if hop + 2 == len(path):

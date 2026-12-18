@@ -151,16 +151,30 @@ def final_length(
 ) -> int:
     """How many bits privacy amplification may keep.
 
-    n(1 - h2(e)) - leaked - verification - margin, where e is the sampled
-    error rate plus an allowance for the sample being finite. This is the
-    usual shape of the BB84 bound. It is here to show the step. With
-    classical light there is no secrecy for it to protect.
+    The key length of Tomamichel, Lim, Gisin and Renner, "Tight finite-key
+    analysis for quantum cryptography" (2012), equation 2, with q = 1:
+
+        n(1 - h2(Q + mu)) - leak_EC - log2(2 / (eps_sec^2 eps_cor))
+        mu = sqrt((n + k)/(n k) * (k + 1)/k * ln(4 / eps_sec))
+
+    where n is the length of the key block, k the number of compared bits,
+    `failure` is eps_sec, and eps_cor is 2^-VERIFY_BITS, the chance that the
+    equality check passes on keys that differ. mu covers the compared bits
+    being a sample of the block, not the block itself.
+
+    Two things differ from the paper, so this is its formula and not its
+    proof: Q here is the rate that was observed, where the paper fixes a
+    tolerance beforehand and aborts above it, and the compared bits are
+    drawn from both bases, where the paper keys one basis and tests the
+    other. With classical light there is no secrecy for it to protect.
     """
     if n <= 0 or sample <= 0:
         return 0
-    allowance = math.sqrt(math.log(1 / failure) / (2 * sample))
+    allowance = math.sqrt(
+        (n + sample) / (n * sample) * (sample + 1) / sample * math.log(4 / failure)
+    )
     worst = min(0.5, qber + allowance)
-    margin = 2 * math.ceil(math.log2(1 / failure))
+    margin = math.ceil(math.log2(2 / failure**2))
     return max(0, math.floor(n * (1 - h2(worst))) - leaked - VERIFY_BITS - margin)
 
 

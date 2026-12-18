@@ -29,7 +29,10 @@ def main() -> None:
     params = DecoyParams()
     with tempfile.TemporaryDirectory(prefix="relay-e2e-") as tmp:
         work = Path(tmp)
-        result = run_network(str(work), 2, params)
+        # Two keys, since each end sends with its own half of the store, and
+        # 6 dB links: at the default 10 dB a link makes 6 to 11 keys, and the
+        # 7 that two relayed keys need are missed about one run in eight.
+        result = run_network(str(work), 2, params, loss_db=(6.0, 6.0))
         for name, link in result.links.items():
             print("link %s\n%s" % (name, describe(link.reports[0], params)))
         print("relayed through B: %d keys" % result.relayed)

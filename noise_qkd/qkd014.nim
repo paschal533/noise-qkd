@@ -33,6 +33,10 @@ const
   QkdKeyLen* = 32 ## The only key size this module requests or accepts, in bytes.
   QkdKeyBits = QkdKeyLen * 8 # ETSI "size" is in bits (clause 6.2).
   UuidTextLen = 36
+  MaxKmeResponseLen* = 8192
+    ## The longest response body read from a KME, in bytes. A container of
+    ## one 256-bit key is under 200; whatever is longer is refused unread.
+  MaxErrorDetailLen = 120 # of a KME's error message, in an exception message
   UuidDashes = [8, 13, 18, 23]
 
 type
@@ -70,6 +74,12 @@ type
   HttpQkdProvider* = ref object of QkdKeyProvider
     session: HttpSessionRef
     baseUrl: string
+    postGetKey*: bool
+      ## Ask for a new key with POST and a JSON body, where the default is
+      ## GET with `number` and `size` in the URL. Clause 6.2 allows GET for
+      ## exactly this request. A key manager that does not read the URL
+      ## parameters of a GET would hand out a key of its own default size,
+      ## which is refused here unless that is 256 bits.
 
 redactType(QkdKey)
 redactType(MemoryEntry, exported = false)
@@ -221,13 +231,27 @@ proc keysAddress(
   getHttpAddress(url).valueOr:
     raise (ref QkdError)(msg: "invalid KME address: " & $error)
 
+proc burnString(s: var string) =
+  ## Wipes the characters of `s`. nimcrypto's `burnMem` has no overload for
+  ## strings: given one it clears the reference and leaves the text.
+  if s.len > 0:
+    burnMem(addr s[0], s.len)
+
+proc printable(text: string): string =
+  ## `text` as it may go into an error message and from there into a log:
+  ## cut to `MaxErrorDetailLen`, with nothing but printable ASCII in it.
+  for c in text:
+    if result.len == MaxErrorDetailLen:
+      break
+    result.add(if c in {' ' .. '~'}: c else: '?')
+
 proc errorMessage(body: openArray[byte]): string =
   ## The `message` of an ETSI Error object (clause 6.5), if the body is one.
   try:
     let node = parseJson(string.fromBytes(body))
     if node.kind == JObject and node.hasKey("message") and
         node["message"].kind == JString:
-      return node["message"].getStr()
+      return printable(node["message"].getStr())
   except CatchableError:
     discard
   ""
@@ -245,9 +269,9 @@ proc parseKeyContainer(
     issued: QkdIssuedKey
   defer:
     burnMem(body)
-    burnMem(text)
-    burnMem(encoded)
-    burnMem(decoded)
+    burnString(text)
+    burnString(encoded)
+    burnString(decoded)
   try:
     # The parsed tree is a third copy of the base64 text that nothing here
     # can wipe: it stays until the garbage collector reuses the memory.
@@ -282,7 +306,11 @@ proc fetchKey(
   var response: HttpClientResponseRef
   try:
     response = await request.send()
-    var body = await response.getBodyBytes()
+    # One byte more than is accepted, so that a longer body shows as one.
+    var body = await response.getBodyBytes(MaxKmeResponseLen + 1)
+    if body.len > MaxKmeResponseLen:
+      burnMem(body)
+      raise (ref QkdError)(msg: "KME response is too long")
     if response.status != 200:
       let detail = errorMessage(body)
       burnMem(body)
@@ -303,9 +331,18 @@ method getKey*(
     p: HttpQkdProvider, peerSaeId: string
 ): Future[QkdIssuedKey] {.async: (raises: [CancelledError, QkdError]).} =
   # Clause 6.2: a request that sets only `number` and `size` may be a GET.
-  let request = HttpClientRequestRef.get(
-    p.session, p.keysAddress(peerSaeId, "enc_keys?number=1&size=" & $QkdKeyBits)
-  )
+  let request =
+    if p.postGetKey:
+      HttpClientRequestRef.post(
+        p.session,
+        p.keysAddress(peerSaeId, "enc_keys"),
+        body = $(%*{"number": 1, "size": QkdKeyBits}),
+        headers = [("Content-Type", "application/json")],
+      )
+    else:
+      HttpClientRequestRef.get(
+        p.session, p.keysAddress(peerSaeId, "enc_keys?number=1&size=" & $QkdKeyBits)
+      )
   await p.fetchKey(request, Opt.none(QkdKeyId))
 
 method getKeyWithId*(
