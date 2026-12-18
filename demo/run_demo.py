@@ -18,7 +18,7 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
+import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,14 +46,21 @@ def peer_id(program: str, identity: Path) -> str:
 def wait_for_line(proc: subprocess.Popen, prefix: str, what: str) -> str:
     """Block until `proc` prints a stdout line starting with `prefix`."""
     assert proc.stdout is not None
-    deadline = time.monotonic() + START_TIMEOUT
-    while time.monotonic() < deadline:
-        line = proc.stdout.readline()
-        if not line:
-            break
-        print(f"  [{what}] {line.rstrip()}")
-        if line.startswith(prefix):
-            return line.strip()
+    # `readline` has no timeout of its own: a program that stays up and
+    # prints nothing would hold it for ever. Killing the program at the
+    # deadline ends its output, and with it the read.
+    watchdog = threading.Timer(START_TIMEOUT, proc.kill)
+    watchdog.start()
+    try:
+        while True:
+            line = proc.stdout.readline()
+            if not line:
+                break
+            print(f"  [{what}] {line.rstrip()}")
+            if line.startswith(prefix):
+                return line.strip()
+    finally:
+        watchdog.cancel()
     sys.exit(f"{what} did not print {prefix!r}")
 
 

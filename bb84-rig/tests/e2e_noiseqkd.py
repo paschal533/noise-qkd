@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -33,9 +34,16 @@ def binary(demo: Path, name: str) -> str:
 
 
 def first_line(proc: subprocess.Popen, prefix: str) -> str:
-    for line in proc.stdout:
-        if line.startswith(prefix):
-            return line.strip()
+    # Reading a line has no timeout: a process that stays up and prints
+    # nothing is killed at the deadline, which ends the read.
+    watchdog = threading.Timer(TIMEOUT, proc.kill)
+    watchdog.start()
+    try:
+        for line in proc.stdout:
+            if line.startswith(prefix):
+                return line.strip()
+    finally:
+        watchdog.cancel()
     sys.exit("a process ended without printing " + prefix)
 
 

@@ -17,3 +17,6 @@ __pycache__/
 *.key
 keys.json
 .ruff_cache/
+/interop/kme_interop
+*.pv.out
+/formal/out/

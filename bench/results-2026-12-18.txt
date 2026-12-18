@@ -1,0 +1,51 @@
+bench_qkd.nim, 18 December 2026, Windows x64.
+Build: nim 2.2.14, -d:release -d:chronicles_log_level=ERROR -d:BORINGSSL_USE_ASM=false.
+1000 rounds after warm-up, five passes one after the other, nothing else started
+by the person running it; background load on the machine was not measured.
+The HTTPS test server keeps connections open (Http11Pipeline) and does not ask for the client certificate.
+
+The three handshakes are now measured in turn inside each round. In the
+earlier file (results-2026-12-17.txt) each ran to the end before the next
+began, so drift over the life of the process fell on the later ones: at 1000
+rounds that put NoiseQKD near 2.5 ms against 1.8 ms for NoiseHFS, a gap that
+is not there when the two are interleaved.
+
+The handshake rows are the initiator's time for a whole handshake on the
+loopback interface, NoiseQKD with four messages and a 16 byte key ID in the
+token. Treat the figures as indicative.
+
+PASS 1
+RESULT handshake /noise                   n=1000 median_ms=1.653 p95_ms=2.887 min_ms=1.289
+RESULT handshake NoiseHFS                 n=1000 median_ms=1.943 p95_ms=3.335 min_ms=1.525
+RESULT handshake NoiseQKD (memory keys)   n=1000 median_ms=2.067 p95_ms=3.359 min_ms=1.625
+RESULT key fetch plain HTTP               n=1000 median_ms=0.481 p95_ms=0.887 min_ms=0.388
+RESULT key fetch HTTPS, new connection each n=1000 median_ms=2.775 p95_ms=4.497 min_ms=1.889
+RESULT key fetch HTTPS, connection kept   n=1000 median_ms=0.263 p95_ms=0.440 min_ms=0.199
+PASS 2
+RESULT handshake /noise                   n=1000 median_ms=1.673 p95_ms=3.112 min_ms=1.271
+RESULT handshake NoiseHFS                 n=1000 median_ms=1.948 p95_ms=3.605 min_ms=1.498
+RESULT handshake NoiseQKD (memory keys)   n=1000 median_ms=2.067 p95_ms=3.858 min_ms=1.613
+RESULT key fetch plain HTTP               n=1000 median_ms=0.497 p95_ms=0.827 min_ms=0.389
+RESULT key fetch HTTPS, new connection each n=1000 median_ms=2.834 p95_ms=4.773 min_ms=1.821
+RESULT key fetch HTTPS, connection kept   n=1000 median_ms=0.310 p95_ms=0.460 min_ms=0.186
+PASS 3
+RESULT handshake /noise                   n=1000 median_ms=1.649 p95_ms=3.090 min_ms=1.270
+RESULT handshake NoiseHFS                 n=1000 median_ms=1.957 p95_ms=3.696 min_ms=1.508
+RESULT handshake NoiseQKD (memory keys)   n=1000 median_ms=2.063 p95_ms=3.835 min_ms=1.606
+RESULT key fetch plain HTTP               n=1000 median_ms=0.468 p95_ms=0.879 min_ms=0.387
+RESULT key fetch HTTPS, new connection each n=1000 median_ms=2.771 p95_ms=4.410 min_ms=1.840
+RESULT key fetch HTTPS, connection kept   n=1000 median_ms=0.327 p95_ms=0.458 min_ms=0.194
+PASS 4
+RESULT handshake /noise                   n=1000 median_ms=1.587 p95_ms=2.566 min_ms=1.278
+RESULT handshake NoiseHFS                 n=1000 median_ms=1.880 p95_ms=3.011 min_ms=1.494
+RESULT handshake NoiseQKD (memory keys)   n=1000 median_ms=1.993 p95_ms=3.245 min_ms=1.608
+RESULT key fetch plain HTTP               n=1000 median_ms=0.488 p95_ms=0.935 min_ms=0.389
+RESULT key fetch HTTPS, new connection each n=1000 median_ms=2.820 p95_ms=4.731 min_ms=1.856
+RESULT key fetch HTTPS, connection kept   n=1000 median_ms=0.298 p95_ms=0.458 min_ms=0.207
+PASS 5
+RESULT handshake /noise                   n=1000 median_ms=1.612 p95_ms=3.154 min_ms=1.292
+RESULT handshake NoiseHFS                 n=1000 median_ms=1.907 p95_ms=3.510 min_ms=1.497
+RESULT handshake NoiseQKD (memory keys)   n=1000 median_ms=2.037 p95_ms=3.947 min_ms=1.607
+RESULT key fetch plain HTTP               n=1000 median_ms=0.454 p95_ms=0.772 min_ms=0.384
+RESULT key fetch HTTPS, new connection each n=1000 median_ms=2.730 p95_ms=4.374 min_ms=1.909
+RESULT key fetch HTTPS, connection kept   n=1000 median_ms=0.294 p95_ms=0.482 min_ms=0.197

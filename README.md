@@ -45,7 +45,8 @@ Everything else is there to exercise it.
    written token by token from the spec, run against the real responder.
 
 The BB84 software, the TLS client certificate module (`qkd014_tls.nim`), the
-benchmark and the Raspberry Pi plan can all be skipped on a first read.
+benchmark, the interop test, the ProVerif models and the Raspberry Pi plan
+can all be skipped on a first read.
 
 ## How it works
 
@@ -91,26 +92,36 @@ sequenceDiagram
 
 The session keys depend on X25519, on ML-KEM-768 and on the QKD key. The
 intent is that the session stays confidential while any one of the three is
-unbroken. The spec says what that statement assumes and where it stops:
+unbroken, against someone who records the handshake and attacks it later.
+Someone who can break X25519 while the handshake runs can pose as the other
+peer; the QKD key still protects the session then, and ML-KEM alone does
+not. A symbolic model of the handshake agrees on both points:
+see [formal/](formal/README.md). The spec says what the statement assumes
+and where it stops:
 see [What this does not protect](docs/NOISE_QKD_SPEC.md#what-this-does-not-protect).
 
 ## What the simulation shows
 
-Every figure below comes from a command in this repository, run with a fixed
-seed, so it can be reproduced. They describe how the software behaves over a
+Every figure below comes from a command in this repository. `--seed` fixes
+the noise of the simulated link and nothing else: the bits and bases the two
+sides choose come from the system's random source, as they must, so the
+counts move a little from one run to the next. The ranges given are what
+repeated runs produced. They describe how the software behaves over a
 simulated link. They say nothing about real detectors.
 
 ### An eavesdropper is noticed
 
 <p align="center">
-  <img src="docs/img/eavesdropper.svg" alt="With no eavesdropper the measured error rate is 0.72 percent and 37 keys are made. With an eavesdropper who intercepts and resends every pulse it is 25.89 percent, above the 11 percent limit, and no keys are made." width="900">
+  <img src="docs/img/eavesdropper.svg" alt="With no eavesdropper the measured error rate is about 1 percent and about 30 keys are made. With an eavesdropper who intercepts and resends every pulse it is about 25 percent, above the 11 percent limit, and no keys are made." width="900">
 </p>
 
 ```bash
 cd bb84-rig
-python -m bb84.run_sim --out-dir run1 --seed 1             # QBER 0.72%, 37 keys
-python -m bb84.run_sim --out-dir run2 --seed 1 --eve 1.0   # QBER 25.89%, 0 keys
+python -m bb84.run_sim --out-dir run1             # QBER 0.8 to 1.3%, 29 to 31 keys
+python -m bb84.run_sim --out-dir run2 --eve 1.0   # QBER 24 to 26%, 0 keys
 ```
+
+Ten runs of the first command and five of the second gave those ranges.
 
 ### Decoy states and a photon-number-splitting attack
 
@@ -120,17 +131,20 @@ one of three brightnesses and uses the detection rate of each to bound how
 many detections came from single-photon pulses. Only that share becomes key.
 
 <p align="center">
-  <img src="docs/img/decoy.svg" alt="Keys from one block of two million pulses: 98 at 3 dB of loss, 39 at 6 dB, 9 at 10 dB, none at 15 dB, and none at 10 dB under a photon-number-splitting attack." width="900">
+  <img src="docs/img/decoy.svg" alt="Keys from one block of two million pulses, in typical runs: about 91 at 3 dB of loss, about 37 at 6 dB, about 9 at 10 dB, none at 15 dB, and none at 10 dB under a photon-number-splitting attack." width="900">
 </p>
 
 ```bash
-python -m bb84.run_decoy --out-dir d1 --seed 1 --loss-db 10          # 9 keys
-python -m bb84.run_decoy --out-dir d2 --seed 1 --loss-db 10 --pns    # 0 keys
+python -m bb84.run_decoy --out-dir d1 --loss-db 10          # 8 or 9 keys
+python -m bb84.run_decoy --out-dir d2 --loss-db 10 --pns    # 0 keys
 ```
 
+Three runs at each loss gave 89 to 93 keys at 3 dB, 36 or 37 at 6 dB, 8 or 9
+at 10 dB and none at 15 dB. Three runs of the attack gave none.
+
 In the attack run the signal pulses are detected as often as on an honest
-channel (2.470e-2 against 2.469e-2), but the decoy pulses are detected about
-four times too rarely (1.186e-3 against 4.992e-3). The bound on the
+channel (about 2.5e-2 of them either way), but the decoy pulses are detected
+about four times too rarely (1.1e-3 to 1.2e-3 against about 5.0e-3). The bound on the
 single-photon share falls to zero and no key is made.
 
 The decoy-state numbers use a simple allowance for finite statistics (five
@@ -146,7 +160,7 @@ flowchart LR
 ```
 
 ```bash
-python -m bb84.run_network --out-dir net1 --keys 2 --seed 1   # 2 keys relayed
+python -m bb84.run_network --out-dir net1 --keys 2 --loss-db 6 6   # 2 keys relayed
 ```
 
 A and C have no link of their own. B carries a key between them, encrypted on
@@ -159,18 +173,49 @@ completes a NoiseQKD handshake between A and C with a key relayed this way.
 ### Handshake cost
 
 Median time for a whole handshake on the loopback interface, initiator's
-side, 500 rounds, three passes. Windows x64, on a machine that was not quiet,
-so treat these as indicative. The full output is in
-[`bench/results-2026-12-17.txt`](bench/results-2026-12-17.txt).
+side, 1000 rounds, five passes, the three handshakes taken in turn inside
+each round. Windows x64, background load not measured, so treat these as
+indicative. The full output is in
+[`bench/results-2026-12-18.txt`](bench/results-2026-12-18.txt).
 
-| Handshake | Median over the three passes |
+| Handshake | Median over the five passes |
 |---|---|
-| `/noise` (X25519) | 1.37 to 1.42 ms |
-| NoiseHFS (X25519 + ML-KEM-768) | 1.59 to 1.85 ms |
-| NoiseQKD, keys from memory | 1.76 to 2.06 ms |
+| `/noise` (X25519) | 1.59 to 1.67 ms |
+| NoiseHFS (X25519 + ML-KEM-768) | 1.88 to 1.96 ms |
+| NoiseQKD, keys from memory | 1.99 to 2.07 ms |
 
 The NoiseQKD row leaves out the key manager. One key fetch over plain HTTP on
-the same machine had a median of 0.45 to 0.65 ms.
+the same machine had a median of 0.45 to 0.50 ms, and one over HTTPS on a
+connection that was kept open 0.26 to 0.33 ms.
+
+### What a symbolic model says
+
+Two ProVerif models of the handshake are in [`formal/`](formal/), run with each combination of X25519,
+ML-KEM-768 and the QKD keys given to the attacker.
+
+- **An attacker who records and attacks later** learns the session secret
+  only when all three are broken.
+- **An attacker who acts during the handshake** learns it when X25519 and
+  the QKD keys are both broken, whatever the state of ML-KEM. ML-KEM is used
+  between ephemeral keys, so it does not show who is at the other end.
+- **With X25519 broken, and ML-KEM as well, secrecy still holds** because of
+  the QKD key, as long as the key manager gives a key only to the two
+  parties named for it.
+
+Several agreement queries got no answer within 45 minutes, and the models
+leave out one-time delivery of a key among other things.
+[`formal/README.md`](formal/README.md) has the full table and the list of
+what is not shown.
+
+### A key manager this project did not write
+
+[`interop/`](interop/) runs a NoiseQKD handshake in which each node asks its
+own [next-door-key-simulator](https://github.com/CreepPork/next-door-key-simulator)
+key manager over HTTPS with a client certificate. It completes. With the
+simulator's default key size of 32 bits the new key has to be asked for with
+POST (`HttpQkdProvider.postGetKey`), because the simulator ignores the size
+in a GET. [`interop/README.md`](interop/README.md) has the commands, the
+results and what the simulator does differently.
 
 ## Quick start
 
@@ -227,7 +272,8 @@ switch.mountNoiseQKD(rng, key, provider)
 | | |
 |---|---|
 | **Run** on Windows x64 (BoringSSL assembly off) | The Nim tests, the demo on one machine, the BB84 tests, an end-to-end run in which a simulated BB84 run made the key a NoiseQKD handshake then used, and the same with a key relayed across the simulated three-node network |
-| **Run** on Linux, in CI | The same steps, from a fresh checkout |
+| **Run** on Windows x64, by hand | The handshake against two key managers of next-door-key-simulator, and the ProVerif models (in WSL). Neither is in CI |
+| **Run** on Linux, in CI | The same steps as the first row, from a fresh checkout |
 | **Not run** | Anything on a Raspberry Pi, two machines, any real key manager, any hardware |
 
 ## Repository layout
@@ -240,7 +286,9 @@ switch.mountNoiseQKD(rng, key, provider)
 | [`bb84-rig/`](bb84-rig/) | BB84 in Python over a simulated optical link, a key store, and a key manager that serves it. Also a simulated single-photon version: decoy-state BB84 and a three-node trusted relay |
 | [`tests/`](tests/) | Tests for the Nim library |
 | [`bench/`](bench/) | A benchmark of the handshake and of key fetches, with one set of results |
-| [`pi-stage/`](pi-stage/) | The plan for running this on two Raspberry Pi 5s, and the parts list for the optical rig |
+| [`interop/`](interop/) | A handshake against an ETSI GS QKD 014 key manager simulator from another project |
+| [`formal/`](formal/) | ProVerif models of the handshake, and their results |
+| [`pi-stage/`](pi-stage/) | The plan for running this on two Raspberry Pi 5s, and the parts list for the optical rig: a classical-light bench, then a single-photon stage at 405 nm ([`HARDWARE.md`](pi-stage/HARDWARE.md)). Nothing on the list has been bought or tested |
 
 ## Licence
 

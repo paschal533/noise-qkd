@@ -3,10 +3,10 @@
 
 ## A limit on the key lookups a NoiseQKD responder makes for one source.
 ##
-## A responder has to ask its key manager for the key an initiator names
-## before it knows who the initiator is. Without a limit, anyone who can
-## reach the responder can make it send requests to its key manager, one for
-## each handshake.
+## A responder asks its key manager for the key an initiator names once that
+## initiator has authenticated, but any peer can authenticate: a peer id costs
+## nothing to make. Without a limit, anyone who can reach the responder can
+## make it send requests to its key manager, one for each handshake.
 ##
 ## A lookup is charged to the address it came from when it is made. The
 ## charge is given back if the handshake it belongs to completes, and stays

@@ -14,7 +14,7 @@
 ## The first three messages are the NoiseHFS ones. In the fourth, which the
 ## initiator sends without waiting for an answer to the third, the `qkem`
 ## token carries the ID of a key the initiator obtained from its QKD key
-## manager through the ETSI GS QKD 014 API (`crypto/qkd014.nim`). The
+## manager through the ETSI GS QKD 014 API (`qkd014.nim`). The
 ## responder, which by then knows who the initiator is, asks its own key
 ## manager for the key with that ID, and both sides mix it into the
 ## chaining key. The transport keys then depend on X25519, on ML-KEM-768 and
@@ -23,7 +23,7 @@
 ##
 ## This module is a copy of `noisehfs.nim` with the `qkem` token added, not
 ## a refactoring of it, so that NoiseHFS itself is untouched. See
-## `NOISE_QKD_SPEC.md` for the wire format and for what the QKD key does and
+## `docs/NOISE_QKD_SPEC.md` for the wire format and for what the QKD key does and
 ## does not protect.
 
 {.push raises: [].}
@@ -411,16 +411,17 @@ method handshake*(
     authenticatedRemote = Opt.none(RemoteIdentity)
   if initiator:
     var outbound = await handshakeXXHFSQKDOutbound(p, conn, payload, responderId)
-    handshakeRes = outbound.res
+    # Moved, as `/noise` does it. A copy would leave a second set of the
+    # transport keys behind, and wiping that copy with `burnMem` would clear
+    # the reference to its payload without freeing it.
+    handshakeRes = move(outbound.res)
     authenticatedRemote = Opt.some(outbound.remoteIdentity)
-    burnMem(outbound.res)
   else:
     var inbound = await handshakeXXHFSQKDInbound(p, conn, payload, peerId)
-    handshakeRes = inbound.res
+    handshakeRes = move(inbound.res)
     authenticatedRemote = Opt.some(inbound.remoteIdentity)
     lookupFrom = inbound.lookupFrom
     lookupAt = inbound.lookupAt
-    burnMem(inbound.res)
 
   let secure = newNoiseConnection(
     conn, handshakeRes, initiator, peerId, p.muxers, authenticatedRemote

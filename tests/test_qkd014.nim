@@ -101,6 +101,24 @@ suite "QKD key provider (ETSI GS QKD 014)":
     await provider.close()
     await kme.stop()
 
+  asyncTest "http: getKey can ask with POST and a JSON body":
+    let
+      kme = CannedKme.start()
+      provider = HttpQkdProvider.new(kme.url)
+    provider.postGetKey = true
+    kme.response = container(EtsiUuid, keyBytes())
+
+    let issued = await provider.getKey("site A/1")
+    check:
+      issued.id == EtsiId
+      @(issued.key.bytes) == keyBytes()
+      kme.lastMethod == MethodPost
+      kme.lastRawPath == "/api/v1/keys/site%20A%2F1/enc_keys"
+      parseJson(kme.lastBody) == %*{"number": 1, "size": 256}
+
+    await provider.close()
+    await kme.stop()
+
   asyncTest "http: an error answer is reported with its status and message":
     let
       kme = CannedKme.start()
@@ -114,6 +132,51 @@ suite "QKD key provider (ETSI GS QKD 014)":
     kme.status = Http503
     kme.response = "not json"
     check (await errorOf(provider.getKey("bob"))) == "KME answered 503"
+
+    kme.status = Http401
+    kme.response = $(%*{"message": "not the SAE this key was issued for"})
+    check (await errorOf(provider.getKeyWithId("alice", EtsiId))) ==
+      "KME answered 401: not the SAE this key was issued for"
+
+    await provider.close()
+    await kme.stop()
+
+  asyncTest "http: an error message is cut short and made printable":
+    let
+      kme = CannedKme.start()
+      provider = HttpQkdProvider.new(kme.url)
+
+    kme.status = Http400
+    kme.response = $(%*{"message": "line one\nline two\x1b[31m" & repeat('x', 500)})
+    let msg = await errorOf(provider.getKey("bob"))
+    check:
+      msg.startsWith("KME answered 400: line one?line two?[31mxxx")
+      msg.len == "KME answered 400: ".len + 120
+
+    await provider.close()
+    await kme.stop()
+
+  asyncTest "http: a response longer than the limit is refused":
+    let
+      kme = CannedKme.start()
+      provider = HttpQkdProvider.new(kme.url)
+      good = container(EtsiUuid, keyBytes())
+
+    # Spaces after a JSON value are still JSON: the same container, padded.
+    kme.response = good & repeat(' ', MaxKmeResponseLen - good.len)
+    check @((await provider.getKey("bob")).key.bytes) == keyBytes()
+
+    kme.response = good & repeat(' ', MaxKmeResponseLen - good.len + 1)
+    check (await errorOf(provider.getKey("bob"))) == "KME response is too long"
+
+    kme.status = Http503
+    kme.response = repeat('x', 1_000_000)
+    check (await errorOf(provider.getKey("bob"))) == "KME response is too long"
+
+    # The provider is still usable after a body it did not read to the end.
+    kme.status = Http200
+    kme.response = good
+    check @((await provider.getKey("bob")).key.bytes) == keyBytes()
 
     await provider.close()
     await kme.stop()

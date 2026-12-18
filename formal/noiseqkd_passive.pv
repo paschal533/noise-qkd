@@ -1,0 +1,120 @@
+(*
+  NoiseQKD against an attacker who only listens, for ProVerif 2.05.
+
+  Each copy of the process below is one whole handshake between two honest
+  peers, written out as one piece: the attacker is given every message and
+  cannot change, drop or add one. It is the "record now, decrypt later"
+  attacker. The steps are those of noiseqkd.pv.
+
+  The lines marked DH, KEM and QKD are commented out; run_models.py takes
+  the comment marks off to give the attacker that component's secrets.
+
+  Not modelled: the same list as in noiseqkd.pv.
+*)
+
+free c: channel.
+
+type key.
+type G.
+type exp.
+type kemsk.
+type kempk.
+type kemseed.
+type idsk.
+type idpk.
+type nonce.
+
+(* X25519 *)
+const g: G.
+fun expn(G, exp): G.
+equation forall x: exp, y: exp; expn(expn(g, x), y) = expn(expn(g, y), x).
+
+(* ML-KEM: a ciphertext and a shared secret from a public key and fresh
+   randomness *)
+fun kpk(kemsk): kempk.
+fun kemct(kempk, kemseed): bitstring.
+fun kemss(kempk, kemseed): key.
+reduc forall sk: kemsk, r: kemseed; decap(sk, kemct(kpk(sk), r)) = kemss(kpk(sk), r).
+
+(* The libp2p identity key signs the Noise static key *)
+fun idpub(idsk): idpk.
+fun sign(idsk, G): bitstring.
+reduc forall k: idsk, m: G; verify(sign(k, m), idpub(k)) = m.
+
+(* Encodings *)
+fun G2b(G): bitstring [data, typeConverter].
+fun kempk2b(kempk): bitstring [data, typeConverter].
+fun key2b(key): bitstring [data, typeConverter].
+
+(* The symmetric state: MixHash, and the two outputs of the HKDF in MixKey *)
+const h0: bitstring.
+const ck0: key.
+const empty: bitstring.
+const n0: nonce.
+const n1: nonce.
+fun mixh(bitstring, bitstring): bitstring.
+fun kdfck(key, bitstring): key.
+fun kdfk(key, bitstring): key.
+fun split1(key): key.
+fun split2(key): key.
+
+(* ChaCha20-Poly1305 with associated data: key, nonce, associated data,
+   plaintext *)
+fun aead(key, nonce, bitstring, bitstring): bitstring.
+reduc forall k: key, n: nonce, ad: bitstring, m: bitstring;
+  adec(k, n, ad, aead(k, n, ad, m)) = m.
+
+free secretP: bitstring [private].
+
+(* What is sent under the transport key stays secret. *)
+query attacker(secretP).
+
+process
+  !(
+  new skI: idsk; new skR: idsk;
+  new sI: exp; new sR: exp;
+  new eI: exp; new eR: exp;
+  new kI: kemsk; new r: kemseed;
+  new kid: bitstring; new K: key;
+  (*DH out(c, (eI, eR, sI, sR)); *)
+  (*KEM out(c, kI); *)
+  (*QKD out(c, K); *)
+  let EI = expn(g, eI) in
+  let ER = expn(g, eR) in
+  let KI = kpk(kI) in
+  (* message A *)
+  let h1 = mixh(mixh(mixh(h0, G2b(EI)), kempk2b(KI)), empty) in
+  (* message B *)
+  let h2 = mixh(h1, G2b(ER)) in
+  let ee = G2b(expn(EI, eR)) in
+  let ck1 = kdfck(ck0, ee) in
+  let k1 = kdfk(ck0, ee) in
+  let c1 = aead(k1, n0, h2, kemct(KI, r)) in
+  let h3 = mixh(h2, c1) in
+  let ss = key2b(kemss(KI, r)) in
+  let ck2 = kdfck(ck1, ss) in
+  let k2 = kdfk(ck1, ss) in
+  let c2 = aead(k2, n0, h3, G2b(expn(g, sR))) in
+  let h4 = mixh(h3, c2) in
+  let es = G2b(expn(EI, sR)) in
+  let ck3 = kdfck(ck2, es) in
+  let k3 = kdfk(ck2, es) in
+  let c3 = aead(k3, n0, h4, (idpub(skR), sign(skR, expn(g, sR)))) in
+  let h5 = mixh(h4, c3) in
+  (* message C *)
+  let c4 = aead(k3, n1, h5, G2b(expn(g, sI))) in
+  let h6 = mixh(h5, c4) in
+  let se = G2b(expn(ER, sI)) in
+  let ck4 = kdfck(ck3, se) in
+  let k4 = kdfk(ck3, se) in
+  let c5 = aead(k4, n0, h6, (idpub(skI), sign(skI, expn(g, sI)))) in
+  let h7 = mixh(h6, c5) in
+  (* message D *)
+  let c6 = aead(k4, n1, h7, kid) in
+  let h8 = mixh(h7, c6) in
+  let ck5 = kdfck(ck4, key2b(K)) in
+  let k5 = kdfk(ck4, key2b(K)) in
+  let c7 = aead(k5, n0, h8, empty) in
+  out(c, (idpub(skI), idpub(skR), EI, KI, ER, c1, c2, c3, c4, c5, c6, c7));
+  out(c, aead(split1(ck5), n0, empty, secretP))
+  )

@@ -18,8 +18,10 @@ and nodes that operate it. `NoiseQKD` mixes such a key into the NoiseHFS
 handshake as a third secret, so the session keys depend on all three.
 
 The intent is that the session stays confidential while any one of X25519,
-ML-KEM-768 and the QKD key is unbroken. "What this does not protect" below
-says where that statement stops.
+ML-KEM-768 and the QKD key is unbroken, against an attacker who records the
+handshake and attacks it later. "What this does not protect" below says
+where that statement stops, and what changes for an attacker who can break
+X25519 while the handshake runs.
 
 That statement rests on an assumption about HKDF. Each secret enters through
 `MixKey`, which is HKDF-SHA256 with the chaining key as salt and the new
@@ -158,8 +160,9 @@ fails because the responder has hung up.
 
 The responder verifies the signature in the payload of message C when that
 message arrives, before it reads message D. The signature ties the identity
-to a static key; that the peer holds that static key is shown when the token
-in message D decrypts. The key manager is asked only after both. It is asked
+to a static key; that the peer holds that static key is shown when the
+payload of message C decrypts, since `se` is mixed before it. The key manager
+is asked only after both. It is asked
 for the key in the name of that peer id and no other, so a peer cannot have keys
 looked up in another's name. A peer that got hold of a key issued to another
 SAE cannot use it under its own identity either: the key manager is asked
@@ -350,6 +353,16 @@ key adds something only where the key managers enforce who may have a key:
 a key manager that delivers a key to the two SAEs named for it, and to no
 one else, keeps an impersonator from computing the session keys. The mock
 key manager does not enforce this.
+
+**ML-KEM does not authenticate.** It is used between ephemeral keys only.
+An attacker who can break X25519 at the time of the handshake has the
+responder's static key and can pose as the responder; ML-KEM does nothing
+against that. What still keeps such an attacker from the session keys is
+the QKD key, under the condition in the paragraph above. So against an
+attacker who acts during the handshake, the session is confidential while
+X25519 or the QKD key holds, and ML-KEM alone is not enough. The ProVerif
+models in `formal/` give this result; `formal/README.md` has the table and
+what the models leave out.
 
 **Copies of the key in memory.** `K` is wiped from the handshake state
 right after it is mixed in and on every exit path. The provider interface

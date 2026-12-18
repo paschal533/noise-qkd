@@ -1,6 +1,7 @@
 """Tests for the BB84 rig software. Run from the bb84-rig folder: pytest"""
 
 import json
+import math
 import random
 import socket
 import threading
@@ -11,7 +12,7 @@ import pytest
 
 from bb84 import keystore
 from bb84 import postprocess as pp
-from bb84.channel import AuthError, Channel
+from bb84.channel import NONCE_LEN, AuthError, Channel
 from bb84.kme_store import make_server
 from bb84.optics import SimReceiver, SimSender
 from bb84.run_sim import run
@@ -78,6 +79,22 @@ def test_final_length_falls_with_errors_and_leaks():
     assert pp.final_length(0, 0.01, 0, 0) == 0
 
 
+def test_final_length_is_the_tomamichel_formula():
+    # n = 15000 key bits, k = 5000 compared, eps_sec = 1e-6, by hand:
+    # mu = sqrt(20000/75e6 * 5001/5000 * ln(4e6)) = 0.063679...
+    n, k, qber, leaked = 15000, 5000, 0.01, 1400
+    mu = math.sqrt((n + k) / (n * k) * (k + 1) / k * math.log(4e6))
+    assert abs(mu - 0.06368) < 1e-5
+    expected = math.floor(n * (1 - pp.h2(qber + mu))) - leaked - 64 - 41
+    assert pp.final_length(n, qber, k, leaked) == expected
+
+
+def test_a_larger_sample_earns_a_smaller_allowance():
+    few = pp.final_length(15000, 0.01, 500, 0)
+    many = pp.final_length(15000, 0.01, 5000, 0)
+    assert 0 < few < many
+
+
 # --- classical channel -----------------------------------------------------
 
 def _pair():
@@ -92,50 +109,82 @@ def test_channel_round_trip():
     a.close(); b.close()
 
 
-def test_channel_rejects_a_changed_frame():
-    a, b = socket.socketpair()
-    c, d = socket.socketpair()
-    Channel(a, KEY, "alice").send("hello", n=3)
-    frame = bytearray(b.recv(4096))
-    frame[6] ^= 1  # one bit of the body
-    c.sendall(bytes(frame))
-    with pytest.raises(AuthError):
-        Channel(d, KEY, "bob").recv("hello")
-    for s in (a, b, c, d):
+def _tapped():
+    """Alice and Bob with the test in the middle: what Alice sends arrives at
+    `tap_a`, and what is written to `tap_b` arrives at Bob, and the same the
+    other way. The opening nonces are passed on, as an honest wire would."""
+    a, tap_a = socket.socketpair()
+    tap_b, b = socket.socketpair()
+    alice, bob = Channel(a, KEY, "alice"), Channel(b, KEY, "bob")
+    tap_b.sendall(tap_a.recv(NONCE_LEN))
+    tap_a.sendall(tap_b.recv(NONCE_LEN))
+    return alice, bob, tap_a, tap_b, (a, b, tap_a, tap_b)
+
+
+def _close(socks):
+    for s in socks:
         s.close()
+
+
+def test_channel_rejects_a_changed_frame():
+    alice, bob, tap_a, tap_b, socks = _tapped()
+    alice.send("hello", n=3)
+    frame = bytearray(tap_a.recv(4096))
+    frame[6] ^= 1  # one bit of the body
+    tap_b.sendall(bytes(frame))
+    with pytest.raises(AuthError):
+        bob.recv("hello")
+    _close(socks)
 
 
 def test_channel_rejects_a_replayed_frame():
-    a, b = socket.socketpair()
-    c, d = socket.socketpair()
-    Channel(a, KEY, "alice").send("hello", n=3)
-    frame = b.recv(4096)
-    c.sendall(frame + frame)
-    bob = Channel(d, KEY, "bob")
+    alice, bob, tap_a, tap_b, socks = _tapped()
+    alice.send("hello", n=3)
+    frame = tap_a.recv(4096)
+    tap_b.sendall(frame + frame)
     assert bob.recv("hello") == {"n": 3}
     with pytest.raises(AuthError):
         bob.recv("hello")
-    for s in (a, b, c, d):
-        s.close()
+    _close(socks)
 
 
 def test_channel_rejects_a_frame_reflected_to_its_sender():
-    a, b = socket.socketpair()
-    alice = Channel(a, KEY, "alice")
+    alice, bob, tap_a, tap_b, socks = _tapped()
     alice.send("hello", n=3)
-    a2, b2 = socket.socketpair()
-    b2.sendall(b.recv(4096))
+    tap_a.sendall(tap_a.recv(4096))
     with pytest.raises(AuthError):
-        Channel(a2, KEY, "alice").recv("hello")
-    for s in (a, b, a2, b2):
-        s.close()
+        alice.recv("hello")
+    _close(socks)
+
+
+def test_channel_rejects_a_recording_of_an_earlier_connection():
+    # Everything Alice sent on one connection, nonce included, played to a
+    # new Bob who holds the same key.
+    a, tap = socket.socketpair()
+    old_bob_side, old_b = socket.socketpair()
+    alice, old_bob = Channel(a, KEY, "alice"), Channel(old_b, KEY, "bob")
+    alice_nonce = tap.recv(NONCE_LEN)
+    old_bob_side.sendall(alice_nonce)
+    tap.sendall(old_bob_side.recv(NONCE_LEN))
+    alice.send("hello", n=3)
+    frame = tap.recv(4096)
+    old_bob_side.sendall(frame)
+    assert old_bob.recv("hello") == {"n": 3}  # it was a good frame then
+
+    replay, b = socket.socketpair()
+    bob = Channel(b, KEY, "bob")
+    replay.sendall(alice_nonce + frame)
+    with pytest.raises(AuthError):
+        bob.recv("hello")
+    _close((a, tap, old_bob_side, old_b, replay, b))
 
 
 def test_channel_rejects_the_wrong_key():
     a, b = socket.socketpair()
-    Channel(a, KEY, "alice").send("hello")
+    alice, bob = Channel(a, KEY, "alice"), Channel(b, b"x" * 32, "bob")
+    alice.send("hello")
     with pytest.raises(AuthError):
-        Channel(b, b"x" * 32, "bob").recv("hello")
+        bob.recv("hello")
     a.close(); b.close()
 
 

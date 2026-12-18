@@ -37,7 +37,7 @@ single-photon detectors. Its software runs today over a simulated link:
 ```bash
 python -m bb84.run_decoy --out-dir d1            # decoy-state BB84, 10 dB of loss
 python -m bb84.run_decoy --out-dir d2 --pns      # a photon-number-splitting eavesdropper
-python -m bb84.run_network --out-dir net1 --keys 2 --seed 1   # three nodes, keys relayed A - B - C
+python -m bb84.run_network --out-dir net1 --keys 2 --loss-db 6 6   # three nodes, keys relayed A - B - C
 ```
 
 `run_decoy` sends each pulse at one of three brightnesses (signal, decoy,
@@ -118,8 +118,13 @@ run that appends keys needs no restart.
   the session code already speaks through sockets, so this is a thin wrapper.
 - The pre-shared authentication key is made fresh inside `run_sim`. Two
   machines will need it provisioned.
-- The final-length rule is the textbook shape with a simple finite-sample
-  allowance. It has not been checked against a published finite-key analysis.
+- The final-length rule of `run_sim` is the key-length formula of Tomamichel,
+  Lim, Gisin and Renner (2012), applied to an error rate measured on bits
+  from both bases. Their proof keys one basis and tests the other, and fixes
+  the tolerated error rate beforehand, so the formula is used here without
+  the proof behind it.
+- A run is not reproducible from `--seed`, which fixes only the noise of the
+  simulated link. The bits and bases come from the system's random source.
 
 For the single-photon version:
 
