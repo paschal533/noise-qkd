@@ -45,7 +45,8 @@ Everything else is there to exercise it.
    written token by token from the spec, run against the real responder.
 
 The BB84 software, the TLS client certificate module (`qkd014_tls.nim`), the
-benchmark and the Raspberry Pi plan can all be skipped on a first read.
+benchmark, the interop test, the ProVerif models and the Raspberry Pi plan
+can all be skipped on a first read.
 
 ## How it works
 
@@ -187,6 +188,35 @@ The NoiseQKD row leaves out the key manager. One key fetch over plain HTTP on
 the same machine had a median of 0.45 to 0.50 ms, and one over HTTPS on a
 connection that was kept open 0.26 to 0.33 ms.
 
+### What a symbolic model says
+
+Two ProVerif models of the handshake are in [`formal/`](formal/), run with each combination of X25519,
+ML-KEM-768 and the QKD keys given to the attacker.
+
+- **An attacker who records and attacks later** learns the session secret
+  only when all three are broken.
+- **An attacker who acts during the handshake** learns it when X25519 and
+  the QKD keys are both broken, whatever the state of ML-KEM. ML-KEM is used
+  between ephemeral keys, so it does not show who is at the other end.
+- **With X25519 broken, and ML-KEM as well, secrecy still holds** because of
+  the QKD key, as long as the key manager gives a key only to the two
+  parties named for it.
+
+Several agreement queries got no answer within 45 minutes, and the models
+leave out one-time delivery of a key among other things.
+[`formal/README.md`](formal/README.md) has the full table and the list of
+what is not shown.
+
+### A key manager this project did not write
+
+[`interop/`](interop/) runs a NoiseQKD handshake in which each node asks its
+own [next-door-key-simulator](https://github.com/CreepPork/next-door-key-simulator)
+key manager over HTTPS with a client certificate. It completes. With the
+simulator's default key size of 32 bits the new key has to be asked for with
+POST (`HttpQkdProvider.postGetKey`), because the simulator ignores the size
+in a GET. [`interop/README.md`](interop/README.md) has the commands, the
+results and what the simulator does differently.
+
 ## Quick start
 
 ### The BB84 part (Python only)
@@ -242,7 +272,8 @@ switch.mountNoiseQKD(rng, key, provider)
 | | |
 |---|---|
 | **Run** on Windows x64 (BoringSSL assembly off) | The Nim tests, the demo on one machine, the BB84 tests, an end-to-end run in which a simulated BB84 run made the key a NoiseQKD handshake then used, and the same with a key relayed across the simulated three-node network |
-| **Run** on Linux, in CI | The same steps, from a fresh checkout |
+| **Run** on Windows x64, by hand | The handshake against two key managers of next-door-key-simulator, and the ProVerif models (in WSL). Neither is in CI |
+| **Run** on Linux, in CI | The same steps as the first row, from a fresh checkout |
 | **Not run** | Anything on a Raspberry Pi, two machines, any real key manager, any hardware |
 
 ## Repository layout
@@ -255,7 +286,9 @@ switch.mountNoiseQKD(rng, key, provider)
 | [`bb84-rig/`](bb84-rig/) | BB84 in Python over a simulated optical link, a key store, and a key manager that serves it. Also a simulated single-photon version: decoy-state BB84 and a three-node trusted relay |
 | [`tests/`](tests/) | Tests for the Nim library |
 | [`bench/`](bench/) | A benchmark of the handshake and of key fetches, with one set of results |
-| [`pi-stage/`](pi-stage/) | The plan for running this on two Raspberry Pi 5s, and the parts list for the optical rig |
+| [`interop/`](interop/) | A handshake against an ETSI GS QKD 014 key manager simulator from another project |
+| [`formal/`](formal/) | ProVerif models of the handshake, and their results |
+| [`pi-stage/`](pi-stage/) | The plan for running this on two Raspberry Pi 5s, and the parts list for the optical rig: a classical-light bench, then a single-photon stage at 405 nm ([`HARDWARE.md`](pi-stage/HARDWARE.md)). Nothing on the list has been bought or tested |
 
 ## Licence
 
